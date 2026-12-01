@@ -431,7 +431,7 @@ class TestAddQuotes:
             result = add_quotes(holdings)
 
         assert result.loc[0, "Price"] == 100.0
-        assert pd.isna(result.loc[1, "Price"])
+        assert (result.loc[1, ["Price", "Previous Close", "Quote Date"]] == "").all()
 
     def test_drops_a_quote_that_does_not_match_the_holdings_value(self):
         # 10 shares at $20 is $200, nowhere near $1,000: another security
@@ -442,7 +442,7 @@ class TestAddQuotes:
         ):
             result = add_quotes(holdings)
 
-        assert pd.isna(result.loc[0, "Price"])
+        assert result.loc[0, "Price"] == ""
 
     def test_keeps_the_rows_when_the_lookup_finds_nothing(self):
         holdings = self._holdings([("AAA", 10.0, 1000.0)])
@@ -453,7 +453,7 @@ class TestAddQuotes:
             result = add_quotes(holdings)
 
         assert list(result["Symbol"]) == ["AAA"]
-        assert result["Price"].isna().all()
+        assert (result["Price"] == "").all()
 
     def test_no_holdings_still_has_the_columns(self):
         result = add_quotes(pd.DataFrame(columns=_HOLDINGS_OUTPUT_COLUMNS))

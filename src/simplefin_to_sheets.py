@@ -166,6 +166,10 @@ def add_quotes(holdings: pd.DataFrame) -> pd.DataFrame:
         ]
         kept += 1
     logger.info(f"Quotes for {kept} of {len(result)} holdings")
+    # Empty cells, not the text "NaN" pygsheets writes for a missing value
+    result[_QUOTE_OUTPUT_COLUMNS] = (
+        result[_QUOTE_OUTPUT_COLUMNS].astype(object).where(lambda d: d.notna(), "")
+    )
     return result
 
 
