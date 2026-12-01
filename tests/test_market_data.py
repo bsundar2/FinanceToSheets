@@ -3,7 +3,9 @@ from unittest.mock import patch
 
 from src.external_services.market_data import (
     get_dividend_history,
+    get_quotes,
     get_security_info,
+    quotes_from_closes,
     get_sp500_weekly_returns,
 )
 
@@ -101,3 +103,68 @@ class TestGetDividendHistory:
             dividends = get_dividend_history("DELL")
         assert dividends.empty
         assert isinstance(dividends.index, pd.DatetimeIndex)
+
+
+class TestQuotesFromCloses:
+    def _closes(self):
+        idx = pd.to_datetime(["2026-01-05", "2026-01-06", "2026-01-07"])
+        return pd.DataFrame(
+            {
+                "AAA": [10.0, 11.0, 12.5],
+                "BBB": [20.0, None, 19.0],
+                "CCC": [None, None, 5.0],
+            },
+            index=idx,
+        )
+
+    def test_last_close_and_the_one_before_it(self):
+        quotes = quotes_from_closes(self._closes())
+
+        assert quotes.loc["AAA", "price"] == 12.5
+        assert quotes.loc["AAA", "previous_close"] == 11.0
+        assert quotes.loc["AAA", "date"] == pd.Timestamp("2026-01-07").date()
+
+    def test_skips_a_missing_day_instead_of_using_it(self):
+        quotes = quotes_from_closes(self._closes())
+
+        assert quotes.loc["BBB", "price"] == 19.0
+        assert quotes.loc["BBB", "previous_close"] == 20.0
+
+    def test_drops_a_symbol_with_fewer_than_two_closes(self):
+        quotes = quotes_from_closes(self._closes())
+
+        assert "CCC" not in quotes.index
+
+
+class TestGetQuotes:
+    def _download(self):
+        idx = pd.to_datetime(["2026-01-06", "2026-01-07"])
+        idx.name = "Date"
+        columns = pd.MultiIndex.from_product(
+            [["Close", "Volume"], ["AAA", "BBB"]], names=["Price", "Ticker"]
+        )
+        return pd.DataFrame([[1, 2, 9, 9], [1.5, 2.5, 9, 9]], index=idx, columns=columns)
+
+    def test_one_batched_download_for_every_distinct_symbol(self):
+        with patch("src.external_services.market_data.yf") as yf:
+            yf.download.return_value = self._download()
+            quotes = get_quotes(["BBB", "AAA", "AAA", ""])
+
+        yf.download.assert_called_once()
+        assert yf.download.call_args.args[0] == ["AAA", "BBB"]
+        assert quotes.loc["BBB", "price"] == 2.5
+        assert quotes.loc["BBB", "previous_close"] == 2.0
+
+    def test_empty_when_the_download_fails(self):
+        with patch("src.external_services.market_data.yf") as yf:
+            yf.download.side_effect = RuntimeError("offline")
+            quotes = get_quotes(["AAA"])
+
+        assert quotes.empty
+
+    def test_empty_without_yfinance_or_symbols(self):
+        with patch("src.external_services.market_data.yf", None):
+            assert get_quotes(["AAA"]).empty
+        with patch("src.external_services.market_data.yf") as yf:
+            assert get_quotes([]).empty
+            yf.download.assert_not_called()

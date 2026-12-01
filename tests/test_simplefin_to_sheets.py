@@ -6,10 +6,12 @@ from unittest.mock import patch
 from src.external_services.simplefin import _split_auth, get_bank_accounts, get_transactions
 from src.simplefin_to_sheets import (
     get_bank_accounts_as_df,
+    add_quotes,
     get_holdings_as_df,
     export_bank_accounts_to_sheets,
     _OUTPUT_COLUMNS,
     _HOLDINGS_OUTPUT_COLUMNS,
+    _QUOTE_OUTPUT_COLUMNS,
     _PREFER_AVAILABLE_BALANCE_ACCOUNT_IDS,
 )
 
@@ -330,7 +332,10 @@ class TestExportBankAccountsToSheets:
             "src.simplefin_to_sheets.write_to_sheets"
         ) as mock_write, patch(
             "src.simplefin_to_sheets.export_portfolios_to_sheets"
-        ) as mock_portfolios:
+        ) as mock_portfolios, patch(
+            "src.simplefin_to_sheets.get_quotes",
+            return_value=pd.DataFrame(columns=["price", "previous_close", "date"]),
+        ):
             export_bank_accounts_to_sheets()
 
         mock_portfolios.assert_called_once_with([account])
@@ -350,7 +355,7 @@ class TestExportBankAccountsToSheets:
         assert balances_call.kwargs == {}
 
         pd.testing.assert_frame_equal(
-            holdings_call.args[0], get_holdings_as_df([account])
+            holdings_call.args[0], add_quotes(get_holdings_as_df([account]))
         )
         assert holdings_call.args[1] == "holdings_dump"
         assert holdings_call.kwargs == {"create_if_missing": True}
@@ -372,3 +377,86 @@ class TestGetBankAccountsStartDate:
                 auth=("user", "pass"),
                 params={"start-date": 1767225600},
             )
+
+
+class TestAddQuotes:
+    @staticmethod
+    def _holdings(rows):
+        return pd.DataFrame(
+            [
+                {
+                    "Institution": "Acme Brokerage",
+                    "Account Name": "Brokerage",
+                    "Symbol": symbol,
+                    "Description": "",
+                    "Shares": shares,
+                    "Market Value": value,
+                    "Cost Basis (raw)": 0.0,
+                    "Purchase Price (raw)": 0.0,
+                    "Currency": "USD",
+                    "As Of": date(2026, 1, 1),
+                }
+                for symbol, shares, value in rows
+            ],
+            columns=_HOLDINGS_OUTPUT_COLUMNS,
+        )
+
+    @staticmethod
+    def _quotes(rows):
+        return pd.DataFrame.from_dict(
+            {s: {"price": p, "previous_close": c, "date": date(2026, 1, 2)} for s, p, c in rows},
+            orient="index",
+            columns=["price", "previous_close", "date"],
+        )
+
+    def test_appends_price_columns_after_the_simplefin_ones(self):
+        holdings = self._holdings([("AAA", 10.0, 1000.0)])
+        with patch(
+            "src.simplefin_to_sheets.get_quotes",
+            return_value=self._quotes([("AAA", 101.0, 98.0)]),
+        ):
+            result = add_quotes(holdings)
+
+        assert list(result.columns) == _HOLDINGS_OUTPUT_COLUMNS + _QUOTE_OUTPUT_COLUMNS
+        row = result.iloc[0]
+        assert (row["Price"], row["Previous Close"]) == (101.0, 98.0)
+        assert row["Quote Date"] == date(2026, 1, 2)
+
+    def test_leaves_a_symbol_without_a_quote_blank(self):
+        holdings = self._holdings([("AAA", 10.0, 1000.0), ("ZZZ", 5.0, 500.0)])
+        with patch(
+            "src.simplefin_to_sheets.get_quotes",
+            return_value=self._quotes([("AAA", 100.0, 99.0)]),
+        ):
+            result = add_quotes(holdings)
+
+        assert result.loc[0, "Price"] == 100.0
+        assert pd.isna(result.loc[1, "Price"])
+
+    def test_drops_a_quote_that_does_not_match_the_holdings_value(self):
+        # 10 shares at $20 is $200, nowhere near $1,000: another security
+        holdings = self._holdings([("AAA", 10.0, 1000.0)])
+        with patch(
+            "src.simplefin_to_sheets.get_quotes",
+            return_value=self._quotes([("AAA", 20.0, 19.0)]),
+        ):
+            result = add_quotes(holdings)
+
+        assert pd.isna(result.loc[0, "Price"])
+
+    def test_keeps_the_rows_when_the_lookup_finds_nothing(self):
+        holdings = self._holdings([("AAA", 10.0, 1000.0)])
+        with patch(
+            "src.simplefin_to_sheets.get_quotes",
+            return_value=pd.DataFrame(columns=["price", "previous_close", "date"]),
+        ):
+            result = add_quotes(holdings)
+
+        assert list(result["Symbol"]) == ["AAA"]
+        assert result["Price"].isna().all()
+
+    def test_no_holdings_still_has_the_columns(self):
+        result = add_quotes(pd.DataFrame(columns=_HOLDINGS_OUTPUT_COLUMNS))
+
+        assert list(result.columns) == _HOLDINGS_OUTPUT_COLUMNS + _QUOTE_OUTPUT_COLUMNS
+        assert result.empty

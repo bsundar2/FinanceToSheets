@@ -17,6 +17,7 @@ from src.constants.gsheets import (
     SIMPLEFIN_ACCESS_URL_ENV_VAR,
 )
 from src.external_services.google_sheets import write_to_sheets
+from src.external_services.market_data import get_quotes
 from src.simplefin_portfolios import export_portfolios_to_sheets
 from src.external_services.simplefin import (
     get_bank_accounts,
@@ -46,6 +47,16 @@ _HOLDINGS_OUTPUT_COLUMNS = [
     "Currency",
     "As Of",
 ]
+
+# Appended after the SimpleFIN columns, so formulas reading the tab by column
+# letter keep working: yfinance's latest price and the close before it (the
+# dashboards' Investments page turns them into 1-day changes), and the day
+# of that price.
+_QUOTE_OUTPUT_COLUMNS = ["Price", "Previous Close", "Quote Date"]
+# A price is only kept if shares x price lands this close to the holding's
+# market value; a symbol Yahoo knows as something else (a crypto ticker that
+# is also a fund's, a 401(k) fund code) would otherwise show a wrong price.
+_QUOTE_VALUE_TOLERANCE = 0.3
 
 
 def _balance_as_of(balance_date) -> date | None:
@@ -126,6 +137,38 @@ def get_holdings_as_df(accounts: list[dict]) -> pd.DataFrame:
     )
 
 
+def add_quotes(holdings: pd.DataFrame) -> pd.DataFrame:
+    """The holdings with Price, Previous Close and Quote Date columns from
+    yfinance (blank where there is no usable quote), for 1-day and total
+    changes. A quote is dropped when shares x price is not within
+    _QUOTE_VALUE_TOLERANCE of the holding's market value, so a symbol Yahoo
+    means differently can't show a wrong price. Logs counts only."""
+    result = holdings.copy()
+    for column in _QUOTE_OUTPUT_COLUMNS:
+        result[column] = None
+    if result.empty:
+        return result
+
+    quotes = get_quotes(result["Symbol"])
+    kept = 0
+    for index, row in result.iterrows():
+        if row["Symbol"] not in quotes.index:
+            continue
+        quote = quotes.loc[row["Symbol"]]
+        value = row["Market Value"]
+        implied = (row["Shares"] or 0) * quote["price"]
+        if value and abs(implied / value - 1) > _QUOTE_VALUE_TOLERANCE:
+            continue
+        result.loc[index, _QUOTE_OUTPUT_COLUMNS] = [
+            quote["price"],
+            quote["previous_close"],
+            quote["date"],
+        ]
+        kept += 1
+    logger.info(f"Quotes for {kept} of {len(result)} holdings")
+    return result
+
+
 _TRANSACTION_HISTORY_DAYS = 90
 
 
@@ -151,7 +194,9 @@ def export_bank_accounts_to_sheets() -> None:
 
     logger.info(f"Writing to Google Sheets tab: '{HOLDINGS_DUMP_SHEET_NAME}'")
     write_to_sheets(
-        get_holdings_as_df(accounts), HOLDINGS_DUMP_SHEET_NAME, create_if_missing=True
+        add_quotes(get_holdings_as_df(accounts)),
+        HOLDINGS_DUMP_SHEET_NAME,
+        create_if_missing=True,
     )
 
     export_portfolios_to_sheets(accounts)
