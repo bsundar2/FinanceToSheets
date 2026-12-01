@@ -82,3 +82,55 @@ def get_dividend_history(symbol: str) -> pd.Series:
     if getattr(dividends.index, "tz", None) is not None:
         dividends = dividends.tz_localize(None)
     return dividends.astype(float)
+
+
+QUOTE_COLUMNS = ["price", "previous_close", "date"]
+_QUOTE_LOOKBACK = "7d"
+
+
+def quotes_from_closes(close: pd.DataFrame) -> pd.DataFrame:
+    """Latest price and the close before it for each symbol, from daily
+    closes (one column per symbol, one row per trading day): `price` is the
+    last close with a value, `previous_close` the one before it, `date` the
+    day of `price` (while the market is open that is today's latest trade, so
+    price - previous_close is today's move; outside market hours it is the
+    last session's). A symbol with fewer than two closes is dropped. Index
+    is the symbol."""
+    rows = {}
+    for symbol in close.columns:
+        series = close[symbol].dropna()
+        if len(series) < 2:
+            continue
+        rows[symbol] = {
+            "price": float(series.iloc[-1]),
+            "previous_close": float(series.iloc[-2]),
+            "date": pd.Timestamp(series.index[-1]).date(),
+        }
+    return pd.DataFrame.from_dict(rows, orient="index", columns=QUOTE_COLUMNS)
+
+
+def get_quotes(symbols) -> pd.DataFrame:
+    """One batched yfinance download of the last few daily closes for
+    `symbols`, as quotes_from_closes() lays them out. Empty (rather than
+    raising) on any failure or if yfinance couldn't be imported, so a lookup
+    problem degrades to blank price columns instead of failing the export."""
+    empty = pd.DataFrame(columns=QUOTE_COLUMNS)
+    symbols = sorted({s for s in symbols if s})
+    if yf is None or not symbols:
+        return empty
+    try:
+        raw = yf.download(
+            symbols,
+            period=_QUOTE_LOOKBACK,
+            interval="1d",
+            auto_adjust=False,
+            progress=False,
+        )
+    except Exception:
+        return empty
+    if raw is None or raw.empty:
+        return empty
+    close = raw["Close"]
+    if isinstance(close, pd.Series):  # a single symbol comes back flat
+        close = close.to_frame(symbols[0])
+    return quotes_from_closes(close)
