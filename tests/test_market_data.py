@@ -1,3 +1,5 @@
+import logging
+
 import pandas as pd
 from unittest.mock import patch
 
@@ -168,3 +170,25 @@ class TestGetQuotes:
         with patch("src.external_services.market_data.yf") as yf:
             assert get_quotes([]).empty
             yf.download.assert_not_called()
+
+
+class TestQuotesStayOutOfTheLogs:
+    def test_yfinances_missing_symbol_errors_are_not_logged(self, caplog):
+        def noisy_download(*args, **kwargs):
+            logging.getLogger("yfinance").error("$SECRETFUND: symbol may be delisted")
+            return pd.DataFrame()
+
+        with caplog.at_level(logging.DEBUG):
+            with patch("src.external_services.market_data.yf") as yf:
+                yf.download.side_effect = noisy_download
+                get_quotes(["SECRETFUND"])
+
+        assert "SECRETFUND" not in caplog.text
+
+    def test_the_logger_is_restored_afterwards(self):
+        before = logging.getLogger("yfinance").level
+        with patch("src.external_services.market_data.yf") as yf:
+            yf.download.side_effect = RuntimeError("offline")
+            get_quotes(["AAA"])
+
+        assert logging.getLogger("yfinance").level == before

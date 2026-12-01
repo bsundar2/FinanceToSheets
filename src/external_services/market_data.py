@@ -1,3 +1,6 @@
+import contextlib
+import logging
+
 import pandas as pd
 
 # Same source (and yf.download parameters) SwingTradeScreener already relies
@@ -109,6 +112,20 @@ def quotes_from_closes(close: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame.from_dict(rows, orient="index", columns=QUOTE_COLUMNS)
 
 
+@contextlib.contextmanager
+def _silenced_yfinance():
+    """yfinance logs every symbol it can't find ("No data found, symbol may
+    be delisted"), and Actions logs are public, so a lookup of the holdings
+    would print them. Silenced for the duration of a download only."""
+    yf_logger = logging.getLogger("yfinance")
+    previous = yf_logger.level
+    yf_logger.setLevel(logging.CRITICAL + 1)
+    try:
+        yield
+    finally:
+        yf_logger.setLevel(previous)
+
+
 def get_quotes(symbols) -> pd.DataFrame:
     """One batched yfinance download of the last few daily closes for
     `symbols`, as quotes_from_closes() lays them out. Empty (rather than
@@ -119,13 +136,14 @@ def get_quotes(symbols) -> pd.DataFrame:
     if yf is None or not symbols:
         return empty
     try:
-        raw = yf.download(
-            symbols,
-            period=_QUOTE_LOOKBACK,
-            interval="1d",
-            auto_adjust=False,
-            progress=False,
-        )
+        with _silenced_yfinance():
+            raw = yf.download(
+                symbols,
+                period=_QUOTE_LOOKBACK,
+                interval="1d",
+                auto_adjust=False,
+                progress=False,
+            )
     except Exception:
         return empty
     if raw is None or raw.empty:
