@@ -62,7 +62,7 @@ _QUOTE_OUTPUT_COLUMNS = ["Price", "Previous Close", "Quote Date"]
 # After the quote columns: the sectors the security is in, as
 # "Technology:0.31|Healthcare:0.12" (a stock is all one sector, a fund is
 # spread by its sector weightings; blank where Yahoo has none), for the
-# dashboards' diversification score.
+# dashboards' diversification section.
 _SECTOR_OUTPUT_COLUMN = "Sector Mix"
 # A price is only kept if shares x price lands this close to the holding's
 # market value; a symbol Yahoo knows as something else (a crypto ticker that
