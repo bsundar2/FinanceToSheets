@@ -26,12 +26,9 @@ class TestClassifyTransaction:
         assert classify_transaction("INTEREST PAYMENT") == "Interest"
 
     def test_matches_joint_account_transfer(self):
+        assert classify_transaction("Big Bank (Account ****2222)") == "Joint Internal"
         assert (
-            classify_transaction("Big Bank (Account ****2222)") == "Joint Internal"
-        )
-        assert (
-            classify_transaction("Instant Pmt from ONLINE BANK LLC")
-            == "Joint Internal"
+            classify_transaction("Instant Pmt from ONLINE BANK LLC") == "Joint Internal"
         )
 
     def test_matches_personal_account_transfer(self):
@@ -92,8 +89,7 @@ class TestClassifyTransaction:
 
     def test_mortgage_payment_is_mortgage(self):
         assert (
-            classify_transaction("ONLINE TRANSFER TO MORTGAGE XXXXXX6666")
-            == "Mortgage"
+            classify_transaction("ONLINE TRANSFER TO MORTGAGE XXXXXX6666") == "Mortgage"
         )
         assert (
             classify_transaction("WF HOME MTG PRINCIPAL AND INTEREST 6666")
@@ -110,9 +106,7 @@ class TestClassifyTransaction:
 
     def test_unrecognized_description_is_unclassified(self):
         assert (
-            classify_transaction(
-                "WT FED#00000 US BANK BNF=Example Title Co"
-            )
+            classify_transaction("WT FED#00000 US BANK BNF=Example Title Co")
             == "Unclassified"
         )
 

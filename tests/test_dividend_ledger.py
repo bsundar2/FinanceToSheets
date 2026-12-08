@@ -35,9 +35,7 @@ def _account(org, name, transactions, holdings=None):
 class TestFidelityDividend:
     def test_symbol_from_last_parenthesized_group(self):
         assert (
-            dl.fidelity_dividend(
-                "DIVIDEND RECEIVED COCA-COLA CO COM (KO) (Cash)", 2.0
-            )
+            dl.fidelity_dividend("DIVIDEND RECEIVED COCA-COLA CO COM (KO) (Cash)", 2.0)
             == "KO"
         )
 
@@ -146,8 +144,24 @@ class TestMergeLedger:
             }
         )
         new = self._rows(
-            ["T2", "2026-08-31", "Wells Fargo", "WELLSTRADE", "MERCK & CO INC", "d", 99.0],
-            ["T1", "2026-09-30", "Wells Fargo", "WELLSTRADE", "MICROSOFT CORP", "d", 25.0],
+            [
+                "T2",
+                "2026-08-31",
+                "Wells Fargo",
+                "WELLSTRADE",
+                "MERCK & CO INC",
+                "d",
+                99.0,
+            ],
+            [
+                "T1",
+                "2026-09-30",
+                "Wells Fargo",
+                "WELLSTRADE",
+                "MICROSOFT CORP",
+                "d",
+                25.0,
+            ],
         )
 
         merged = dl.merge_ledger(existing, new)
@@ -200,8 +214,26 @@ class TestWithSymbols:
         ledger = pd.DataFrame(
             [
                 ["T1", "2026-07-15", "Fidelity", "ROTH", "KO", "d", 2.0, "KO"],
-                ["T2", "2026-08-07", "Wells Fargo", "WT", "TARGET CORP NEW", "d", 10.0, ""],
-                ["T3", "2026-09-14", "Wells Fargo", "WT", "BERKSHIRE HATHAWAY", "d", 1.0, "BRK.B"],
+                [
+                    "T2",
+                    "2026-08-07",
+                    "Wells Fargo",
+                    "WT",
+                    "TARGET CORP NEW",
+                    "d",
+                    10.0,
+                    "",
+                ],
+                [
+                    "T3",
+                    "2026-09-14",
+                    "Wells Fargo",
+                    "WT",
+                    "BERKSHIRE HATHAWAY",
+                    "d",
+                    1.0,
+                    "BRK.B",
+                ],
                 ["T4", "2026-09-14", "Wells Fargo", "WT", "UNKNOWN CO", "d", 2.0, ""],
             ],
             columns=dl.LEDGER_COLUMNS,
@@ -217,14 +249,27 @@ class TestSummaryCells:
             [
                 ["T1", "2025-12-31", "Wells Fargo", "WT (8888)", "X", "d", 50.0, "TGT"],
                 ["T2", "2026-08-31", "Wells Fargo", "WT (8888)", "X", "d", 12.5, "MRK"],
-                ["T3", "2026-09-30", "Fidelity", "ROTH IRA (9999)", "X", "d", 3.0, "SPAXX"],
+                [
+                    "T3",
+                    "2026-09-30",
+                    "Fidelity",
+                    "ROTH IRA (9999)",
+                    "X",
+                    "d",
+                    3.0,
+                    "SPAXX",
+                ],
             ],
             columns=dl.LEDGER_COLUMNS,
         )
 
     def test_a_column_per_account_then_total(self):
         cells = dl.summary_cells(self._ledger())
-        assert [cells["A2"], cells["A3"], cells["A4"]] == ["Dividends", "YTD", "All time"]
+        assert [cells["A2"], cells["A3"], cells["A4"]] == [
+            "Dividends",
+            "YTD",
+            "All time",
+        ]
         assert [cells["B2"], cells["C2"], cells["D2"]] == [
             "Fidelity · ROTH IRA (9999)",
             "Wells Fargo · WT (8888)",
@@ -255,11 +300,13 @@ class TestSummaryCells:
         this_year = datetime.date.today().year
         calc = _recalculate(wb, tmp_path).active
 
-        assert [calc[f"{c}4"].value for c in "BCD"] == pytest.approx(
-            [3.0, 62.5, 65.5]
-        )
+        assert [calc[f"{c}4"].value for c in "BCD"] == pytest.approx([3.0, 62.5, 65.5])
         assert calc["D3"].value == pytest.approx(
-            sum(r.Amount for r in ledger.itertuples() if r.Posted.startswith(str(this_year)))
+            sum(
+                r.Amount
+                for r in ledger.itertuples()
+                if r.Posted.startswith(str(this_year))
+            )
         )
 
 

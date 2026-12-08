@@ -102,7 +102,9 @@ def read_from_sheets(
         row = values.iloc[index]
         if (row.astype(str) == header_label).any():
             table = values.iloc[index + 1 :]
-            blank = table.isna() | (table.astype(str).apply(lambda c: c.str.strip()) == "")
+            blank = table.isna() | (
+                table.astype(str).apply(lambda c: c.str.strip()) == ""
+            )
             table = table[~blank.all(axis=1)].reset_index(drop=True)
             table.columns = [str(label) for label in row]
             return table

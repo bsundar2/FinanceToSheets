@@ -9,7 +9,6 @@ from src.fidelity_parser import (
     latest_account_history_from_drive,
 )
 
-
 SAMPLE_HISTORY_CSV = """\
 Brokerage Statement
 Exported Jul-05-2026
@@ -20,31 +19,36 @@ Run Date,Action,Symbol,Price ($),Quantity,Amount ($),Fees ($),Commission ($)
 
 
 def _make_portfolio_df():
-    return pd.DataFrame({
-        "Current Stop Price": ["", ""],
-        "Original Stop Price": ["", ""],
-        "R Value": ["", ""],
-        "Current R Multiple": ["", ""],
-        "Stop R Multiple": ["", ""],
-        "Average Cost Basis": [200.0, 130.0],
-        "Symbol": ["MSFT", "AAPL"],
-        "Description": ["Microsoft Corp", "Apple Inc."],
-        "Quantity": [5.0, 10.0],
-        "Current Value": [1500.0, 1500.0],
-    })
+    return pd.DataFrame(
+        {
+            "Current Stop Price": ["", ""],
+            "Original Stop Price": ["", ""],
+            "R Value": ["", ""],
+            "Current R Multiple": ["", ""],
+            "Stop R Multiple": ["", ""],
+            "Average Cost Basis": [200.0, 130.0],
+            "Symbol": ["MSFT", "AAPL"],
+            "Description": ["Microsoft Corp", "Apple Inc."],
+            "Quantity": [5.0, 10.0],
+            "Current Value": [1500.0, 1500.0],
+        }
+    )
 
 
 class TestWriteFidelityPositionsToSheets:
     def test_preserves_existing_stop_prices_by_symbol(self):
         new_df = _make_portfolio_df()
-        old_df = pd.DataFrame({
-            "Symbol": ["AAPL", "MSFT"],
-            "Current Stop Price": ["140", ""],
-            "Original Stop Price": ["125", "190"],
-        })
+        old_df = pd.DataFrame(
+            {
+                "Symbol": ["AAPL", "MSFT"],
+                "Current Stop Price": ["140", ""],
+                "Original Stop Price": ["125", "190"],
+            }
+        )
 
-        with patch("src.fidelity_parser.read_from_sheets", return_value=old_df), \
-             patch("src.fidelity_parser.write_to_sheets") as mock_write:
+        with patch("src.fidelity_parser.read_from_sheets", return_value=old_df), patch(
+            "src.fidelity_parser.write_to_sheets"
+        ) as mock_write:
             write_fidelity_positions_to_sheets(new_df)
             written = mock_write.call_args[0][0]
 
@@ -58,8 +62,9 @@ class TestWriteFidelityPositionsToSheets:
     def test_injects_r_value_formula(self):
         new_df = _make_portfolio_df().iloc[:1].reset_index(drop=True)  # one row
 
-        with patch("src.fidelity_parser.read_from_sheets", return_value=pd.DataFrame()), \
-             patch("src.fidelity_parser.write_to_sheets") as mock_write:
+        with patch(
+            "src.fidelity_parser.read_from_sheets", return_value=pd.DataFrame()
+        ), patch("src.fidelity_parser.write_to_sheets") as mock_write:
             write_fidelity_positions_to_sheets(new_df)
             written = mock_write.call_args[0][0]
             # First data row is row 2 in Sheets (1-indexed with header)
@@ -68,17 +73,21 @@ class TestWriteFidelityPositionsToSheets:
     def test_injects_current_r_multiple_formula(self):
         new_df = _make_portfolio_df().iloc[:1].reset_index(drop=True)
 
-        with patch("src.fidelity_parser.read_from_sheets", return_value=pd.DataFrame()), \
-             patch("src.fidelity_parser.write_to_sheets") as mock_write:
+        with patch(
+            "src.fidelity_parser.read_from_sheets", return_value=pd.DataFrame()
+        ), patch("src.fidelity_parser.write_to_sheets") as mock_write:
             write_fidelity_positions_to_sheets(new_df)
             written = mock_write.call_args[0][0]
-            assert written["Current R Multiple"].iloc[0] == "=IFERROR(((J2/I2)-F2)/C2, 0)"
+            assert (
+                written["Current R Multiple"].iloc[0] == "=IFERROR(((J2/I2)-F2)/C2, 0)"
+            )
 
     def test_injects_stop_r_multiple_formula(self):
         new_df = _make_portfolio_df().iloc[:1].reset_index(drop=True)
 
-        with patch("src.fidelity_parser.read_from_sheets", return_value=pd.DataFrame()), \
-             patch("src.fidelity_parser.write_to_sheets") as mock_write:
+        with patch(
+            "src.fidelity_parser.read_from_sheets", return_value=pd.DataFrame()
+        ), patch("src.fidelity_parser.write_to_sheets") as mock_write:
             write_fidelity_positions_to_sheets(new_df)
             written = mock_write.call_args[0][0]
             assert written["Stop R Multiple"].iloc[0] == "=IFERROR((A2-F2)/C2, 0)"
@@ -86,8 +95,9 @@ class TestWriteFidelityPositionsToSheets:
     def test_formula_row_indices_increment_per_row(self):
         new_df = _make_portfolio_df()  # two rows
 
-        with patch("src.fidelity_parser.read_from_sheets", return_value=pd.DataFrame()), \
-             patch("src.fidelity_parser.write_to_sheets") as mock_write:
+        with patch(
+            "src.fidelity_parser.read_from_sheets", return_value=pd.DataFrame()
+        ), patch("src.fidelity_parser.write_to_sheets") as mock_write:
             write_fidelity_positions_to_sheets(new_df)
             written = mock_write.call_args[0][0]
             assert written["R Value"].iloc[0] == "=F2-B2"
@@ -96,8 +106,9 @@ class TestWriteFidelityPositionsToSheets:
     def test_calls_write_to_sheets_with_correct_worksheet(self):
         new_df = _make_portfolio_df()
 
-        with patch("src.fidelity_parser.read_from_sheets", return_value=pd.DataFrame()), \
-             patch("src.fidelity_parser.write_to_sheets") as mock_write:
+        with patch(
+            "src.fidelity_parser.read_from_sheets", return_value=pd.DataFrame()
+        ), patch("src.fidelity_parser.write_to_sheets") as mock_write:
             write_fidelity_positions_to_sheets(new_df)
             _, worksheet_name = mock_write.call_args[0]
             assert worksheet_name == "fidelity_dump"
@@ -107,8 +118,9 @@ class TestWriteYtdRealizedPnlToSheets:
     def test_skips_when_account_history_file_missing(self, tmp_path):
         missing_path = tmp_path / "account_history.csv"
 
-        with patch("src.fidelity_parser.FIDELITY_ACCOUNT_HISTORY_CSV", missing_path), \
-             patch("src.fidelity_parser.write_cell_to_sheets") as mock_write_cell:
+        with patch(
+            "src.fidelity_parser.FIDELITY_ACCOUNT_HISTORY_CSV", missing_path
+        ), patch("src.fidelity_parser.write_cell_to_sheets") as mock_write_cell:
             write_ytd_realized_pnl_to_sheets()
             mock_write_cell.assert_not_called()
 
@@ -116,8 +128,9 @@ class TestWriteYtdRealizedPnlToSheets:
         history_file = tmp_path / "account_history.csv"
         history_file.write_text(SAMPLE_HISTORY_CSV)
 
-        with patch("src.fidelity_parser.FIDELITY_ACCOUNT_HISTORY_CSV", history_file), \
-             patch("src.fidelity_parser.write_cell_to_sheets") as mock_write_cell:
+        with patch(
+            "src.fidelity_parser.FIDELITY_ACCOUNT_HISTORY_CSV", history_file
+        ), patch("src.fidelity_parser.write_cell_to_sheets") as mock_write_cell:
             write_ytd_realized_pnl_to_sheets()
 
             assert mock_write_cell.call_count == 2
@@ -130,8 +143,9 @@ class TestWriteYtdRealizedPnlToSheets:
         history_file = tmp_path / "account_history.csv"
         history_file.write_text("not,a,valid,fidelity,history,csv\n1,2,3,4,5,6\n")
 
-        with patch("src.fidelity_parser.FIDELITY_ACCOUNT_HISTORY_CSV", history_file), \
-             patch("src.fidelity_parser.write_cell_to_sheets") as mock_write_cell:
+        with patch(
+            "src.fidelity_parser.FIDELITY_ACCOUNT_HISTORY_CSV", history_file
+        ), patch("src.fidelity_parser.write_cell_to_sheets") as mock_write_cell:
             # Should not raise
             write_ytd_realized_pnl_to_sheets()
             mock_write_cell.assert_not_called()
@@ -141,7 +155,9 @@ class TestSyncFidelityAccountHistoryFromDrive:
     def test_noop_when_env_var_unset(self, monkeypatch):
         monkeypatch.delenv("FIDELITY_DRIVE_FOLDER_ID", raising=False)
 
-        with patch("src.fidelity_parser.download_latest_matching_file") as mock_download:
+        with patch(
+            "src.fidelity_parser.download_latest_matching_file"
+        ) as mock_download:
             sync_fidelity_account_history_from_drive()
             mock_download.assert_not_called()
 
@@ -153,9 +169,12 @@ class TestSyncFidelityAccountHistoryFromDrive:
             assert (folder_id, name_contains) == ("some-folder-id", "history")
             return b"history content"
 
-        with patch("src.fidelity_parser.FIDELITY_STATEMENTS_DIR", tmp_path), \
-             patch("src.fidelity_parser.FIDELITY_ACCOUNT_HISTORY_CSV", history_path), \
-             patch("src.fidelity_parser.download_latest_matching_file", side_effect=fake_download):
+        with patch("src.fidelity_parser.FIDELITY_STATEMENTS_DIR", tmp_path), patch(
+            "src.fidelity_parser.FIDELITY_ACCOUNT_HISTORY_CSV", history_path
+        ), patch(
+            "src.fidelity_parser.download_latest_matching_file",
+            side_effect=fake_download,
+        ):
             sync_fidelity_account_history_from_drive()
 
         assert history_path.read_bytes() == b"history content"
@@ -164,9 +183,11 @@ class TestSyncFidelityAccountHistoryFromDrive:
         monkeypatch.setenv("FIDELITY_DRIVE_FOLDER_ID", "some-folder-id")
         history_path = tmp_path / "account_history.csv"
 
-        with patch("src.fidelity_parser.FIDELITY_STATEMENTS_DIR", tmp_path), \
-             patch("src.fidelity_parser.FIDELITY_ACCOUNT_HISTORY_CSV", history_path), \
-             patch("src.fidelity_parser.download_latest_matching_file", return_value=None):
+        with patch("src.fidelity_parser.FIDELITY_STATEMENTS_DIR", tmp_path), patch(
+            "src.fidelity_parser.FIDELITY_ACCOUNT_HISTORY_CSV", history_path
+        ), patch(
+            "src.fidelity_parser.download_latest_matching_file", return_value=None
+        ):
             sync_fidelity_account_history_from_drive()
 
         assert not history_path.exists()
@@ -175,9 +196,12 @@ class TestSyncFidelityAccountHistoryFromDrive:
         monkeypatch.setenv("FIDELITY_DRIVE_FOLDER_ID", "some-folder-id")
         history_path = tmp_path / "account_history.csv"
 
-        with patch("src.fidelity_parser.FIDELITY_STATEMENTS_DIR", tmp_path), \
-             patch("src.fidelity_parser.FIDELITY_ACCOUNT_HISTORY_CSV", history_path), \
-             patch("src.fidelity_parser.download_latest_matching_file", side_effect=RuntimeError("Drive API error")):
+        with patch("src.fidelity_parser.FIDELITY_STATEMENTS_DIR", tmp_path), patch(
+            "src.fidelity_parser.FIDELITY_ACCOUNT_HISTORY_CSV", history_path
+        ), patch(
+            "src.fidelity_parser.download_latest_matching_file",
+            side_effect=RuntimeError("Drive API error"),
+        ):
             sync_fidelity_account_history_from_drive()
 
         assert not history_path.exists()
@@ -199,10 +223,17 @@ class TestLatestAccountHistoryFromDrive:
 
     def test_newest_history_file_with_its_name_and_date(self, monkeypatch):
         monkeypatch.setenv("FIDELITY_DRIVE_FOLDER_ID", "some-folder-id")
-        match = {"id": "7", "name": "Accounts_History.csv", "modifiedTime": "2026-10-20T08:00:00Z"}
+        match = {
+            "id": "7",
+            "name": "Accounts_History.csv",
+            "modifiedTime": "2026-10-20T08:00:00Z",
+        }
 
-        with patch("src.fidelity_parser.find_latest_matching_file", return_value=match) as find, \
-             patch("src.fidelity_parser.download_file", return_value=b"csv bytes") as download:
+        with patch(
+            "src.fidelity_parser.find_latest_matching_file", return_value=match
+        ) as find, patch(
+            "src.fidelity_parser.download_file", return_value=b"csv bytes"
+        ) as download:
             result = latest_account_history_from_drive()
 
         find.assert_called_once_with("some-folder-id", "history")
@@ -216,6 +247,9 @@ class TestLatestAccountHistoryFromDrive:
     def test_drive_errors_propagate_for_the_dashboard_to_show(self, monkeypatch):
         monkeypatch.setenv("FIDELITY_DRIVE_FOLDER_ID", "some-folder-id")
 
-        with patch("src.fidelity_parser.find_latest_matching_file", side_effect=OSError("denied")):
+        with patch(
+            "src.fidelity_parser.find_latest_matching_file",
+            side_effect=OSError("denied"),
+        ):
             with pytest.raises(OSError):
                 latest_account_history_from_drive()

@@ -31,7 +31,9 @@ def parse_history(path_or_bytes) -> pd.DataFrame:
 
     lines = raw.splitlines()
     header_idx = next(i for i, line in enumerate(lines) if line.startswith("Run Date"))
-    df = pd.read_csv(io.StringIO("\n".join(lines[header_idx:])), index_col=False, on_bad_lines="skip")
+    df = pd.read_csv(
+        io.StringIO("\n".join(lines[header_idx:])), index_col=False, on_bad_lines="skip"
+    )
 
     # Drop rows that don't have a valid Date (e.g. footer)
     df = df[df["Run Date"].notna()].copy()
@@ -51,7 +53,9 @@ def parse_history(path_or_bytes) -> pd.DataFrame:
     # same-day buy+sell of the same symbol matches instead of landing in
     # missing_cost_basis.
     df["_is_sell"] = df["Action"].str.upper().str.contains("SOLD")
-    df = df.sort_values(by=["Run Date", "_is_sell"], ascending=True).drop(columns="_is_sell")
+    df = df.sort_values(by=["Run Date", "_is_sell"], ascending=True).drop(
+        columns="_is_sell"
+    )
     return df.reset_index(drop=True)
 
 
@@ -91,9 +95,14 @@ def calculate_ytd_pnl(df: pd.DataFrame):
             lots = inventory.get(symbol)
 
             if not lots:
-                missing_cost_basis.append({
-                    "symbol": symbol, "qty": sold_qty, "proceeds": amount, "date": date
-                })
+                missing_cost_basis.append(
+                    {
+                        "symbol": symbol,
+                        "qty": sold_qty,
+                        "proceeds": amount,
+                        "date": date,
+                    }
+                )
                 continue
 
             while sold_qty > 0.000001 and lots:
@@ -102,29 +111,37 @@ def calculate_ytd_pnl(df: pd.DataFrame):
                 if matched_qty > 0.000001:
                     cost = matched_qty * lot["unit_cost"]
                     proceeds = matched_qty * unit_proceeds
-                    realized_pnl.append({
-                        "symbol": symbol,
-                        "buy_date": lot["date"],
-                        "sell_date": date,
-                        "qty": matched_qty,
-                        "buy_price": lot["unit_cost"],
-                        "sell_price": unit_proceeds,
-                        "proceeds": proceeds,
-                        "cost": cost,
-                        "gain_loss": proceeds - cost,
-                        "pct_gain": (unit_proceeds / lot["unit_cost"] - 1) * 100 if lot["unit_cost"] else 0.0,
-                    })
+                    realized_pnl.append(
+                        {
+                            "symbol": symbol,
+                            "buy_date": lot["date"],
+                            "sell_date": date,
+                            "qty": matched_qty,
+                            "buy_price": lot["unit_cost"],
+                            "sell_price": unit_proceeds,
+                            "proceeds": proceeds,
+                            "cost": cost,
+                            "gain_loss": proceeds - cost,
+                            "pct_gain": (
+                                (unit_proceeds / lot["unit_cost"] - 1) * 100
+                                if lot["unit_cost"]
+                                else 0.0
+                            ),
+                        }
+                    )
                 lot["qty"] -= matched_qty
                 sold_qty -= matched_qty
                 if lot["qty"] <= 0.000001:
                     lots.popleft()
 
             if sold_qty > 0.000001:
-                missing_cost_basis.append({
-                    "symbol": symbol,
-                    "qty": sold_qty,
-                    "proceeds": sold_qty * unit_proceeds,
-                    "date": date,
-                })
+                missing_cost_basis.append(
+                    {
+                        "symbol": symbol,
+                        "qty": sold_qty,
+                        "proceeds": sold_qty * unit_proceeds,
+                        "date": date,
+                    }
+                )
 
     return realized_pnl, missing_cost_basis
