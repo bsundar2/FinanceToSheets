@@ -17,6 +17,7 @@ from src.constants.gsheets import (
     SIMPLEFIN_ACCESS_URL_ENV_VAR,
 )
 from src.external_services.google_sheets import write_to_sheets
+from src import household_config
 from src.export_selection import selected
 from src.external_services.market_data import (
     format_sector_mix,
@@ -183,24 +184,42 @@ def add_quotes(holdings: pd.DataFrame) -> pd.DataFrame:
     return result
 
 
+def sector_proxies() -> dict[str, str]:
+    """The household config's `sector_proxies`: holding symbol -> a public
+    ticker whose sectors stand in for it (e.g. a 401(k) index fund that
+    Yahoo doesn't list, mapped to the ETF that tracks the same index). Keys
+    and values are upper-cased; none configured is {}."""
+    raw = household_config.load().get("sector_proxies") or {}
+    return {str(k).strip().upper(): str(v).strip().upper() for k, v in raw.items()}
+
+
 def add_sector_mix(holdings: pd.DataFrame) -> pd.DataFrame:
     """The holdings with a Sector Mix column from yfinance, one lookup per
-    symbol. Only a holding whose quote was kept (add_quotes checks that
-    Yahoo's symbol is the same security) is looked up, so a symbol Yahoo
-    means differently can't be given the wrong sectors. Blank where there is
-    none. Logs counts only."""
+    symbol. A holding is looked up if its quote was kept (add_quotes checks
+    that Yahoo's symbol is the same security, so one Yahoo means differently
+    can't be given the wrong sectors) or if the household config names a
+    proxy ticker for it (sector_proxies), whose sectors it then gets. Blank
+    where there is none. Logs counts only."""
     result = holdings.copy()
     result[_SECTOR_OUTPUT_COLUMN] = ""
     if result.empty:
         return result
+    proxies = sector_proxies()
     quoted = result["Price"].astype(str).str.strip() != ""
-    mixes = {s: get_sector_mix(s) for s in sorted(set(result.loc[quoted, "Symbol"]) - {""})}
-    result[_SECTOR_OUTPUT_COLUMN] = [
-        format_sector_mix(mixes.get(symbol, {})) if ok else ""
+    # What to look up for each symbol: its proxy if it has one, else itself
+    lookup = {
+        symbol: proxies.get(str(symbol).upper(), symbol)
         for symbol, ok in zip(result["Symbol"], quoted)
+        if symbol and (ok or str(symbol).upper() in proxies)
+    }
+    mixes = {t: get_sector_mix(t) for t in sorted(set(lookup.values()))}
+    result[_SECTOR_OUTPUT_COLUMN] = [
+        format_sector_mix(mixes.get(lookup.get(symbol, ""), {}))
+        for symbol in result["Symbol"]
     ]
     logger.info(
-        f"Sectors for {sum(bool(m) for m in mixes.values())} of {len(mixes)} symbols"
+        f"Sectors for {sum(bool(m) for m in mixes.values())} of {len(mixes)} lookups"
+        f" ({sum(1 for s in lookup if str(s).upper() in proxies)} via proxies)"
     )
     return result
 

@@ -8,6 +8,7 @@ from src.simplefin_to_sheets import (
     get_bank_accounts_as_df,
     add_quotes,
     add_sector_mix,
+    sector_proxies,
     get_holdings_as_df,
     export_bank_accounts_to_sheets,
     _OUTPUT_COLUMNS,
@@ -525,3 +526,46 @@ class TestExportOnly:
 
     def test_a_portfolio_only_run_writes_neither_dump_tab(self, monkeypatch):
         assert self._run(monkeypatch, "robinhood") == []
+
+
+class TestSectorProxies:
+    def _holdings(self):
+        return pd.DataFrame(
+            {
+                "Symbol": ["ACMEIDX", "AAA", "ZZZ"],
+                # The plan fund has no quote; AAA has one; ZZZ has neither
+                "Price": ["", 10.0, ""],
+            }
+        )
+
+    def test_a_configured_symbol_gets_its_proxys_sectors_without_a_quote(self):
+        mixes = {"SPY": {"Technology": 0.6, "Energy": 0.4}, "AAA": {"Utilities": 1.0}}
+        with patch(
+            "src.simplefin_to_sheets.sector_proxies", return_value={"ACMEIDX": "SPY"}
+        ), patch(
+            "src.simplefin_to_sheets.get_sector_mix", side_effect=lambda s: mixes[s]
+        ) as lookup:
+            result = add_sector_mix(self._holdings())
+
+        assert list(result["Sector Mix"]) == [
+            "Technology:0.6000|Energy:0.4000",
+            "Utilities:1.0000",
+            "",
+        ]
+        assert sorted(c.args[0] for c in lookup.call_args_list) == ["AAA", "SPY"]
+
+    def test_config_keys_and_values_are_upper_cased(self, monkeypatch):
+        from src import household_config
+
+        monkeypatch.setattr(
+            household_config, "load", lambda: {"sector_proxies": {" acmeidx ": "spy"}}
+        )
+
+        assert sector_proxies() == {"ACMEIDX": "SPY"}
+
+    def test_none_configured_is_empty(self, monkeypatch):
+        from src import household_config
+
+        monkeypatch.setattr(household_config, "load", lambda: {})
+
+        assert sector_proxies() == {}
