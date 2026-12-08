@@ -87,6 +87,70 @@ def get_dividend_history(symbol: str) -> pd.Series:
     return dividends.astype(float)
 
 
+# Yahoo's GICS-style sector names, keyed by the snake_case names its fund
+# data uses (sector_weightings) so a stock's and a fund's sectors agree
+SECTOR_NAMES = {
+    "technology": "Technology",
+    "healthcare": "Healthcare",
+    "financial_services": "Financial Services",
+    "consumer_cyclical": "Consumer Cyclical",
+    "consumer_defensive": "Consumer Defensive",
+    "communication_services": "Communication Services",
+    "industrials": "Industrials",
+    "energy": "Energy",
+    "utilities": "Utilities",
+    "basic_materials": "Basic Materials",
+    "realestate": "Real Estate",
+    "real_estate": "Real Estate",
+}
+_FUND_QUOTE_TYPES = {"ETF", "MUTUALFUND"}
+
+
+def get_sector_mix(symbol: str) -> dict[str, float]:
+    """The share of a security in each sector, via yfinance: a stock is all in
+    its own sector ({"Technology": 1.0}); an ETF or mutual fund is spread by
+    its sector weightings (they may add up to under 1 when part of the fund
+    isn't equities). Empty for anything without sectors (crypto, bond funds, a
+    symbol Yahoo doesn't know) and on any failure, so a lookup problem leaves
+    the column blank instead of failing the export."""
+    if yf is None:
+        return {}
+    try:
+        ticker = yf.Ticker(symbol)
+        info = ticker.info or {}
+        quote_type = str(info.get("quoteType") or "").upper()
+        if quote_type == "EQUITY":
+            sector = str(info.get("sector") or "").strip()
+            return {sector: 1.0} if sector else {}
+        if quote_type in _FUND_QUOTE_TYPES:
+            weights = ticker.funds_data.sector_weightings or {}
+        else:
+            return {}
+    except Exception:
+        return {}
+    mix: dict[str, float] = {}
+    for name, weight in weights.items():
+        try:
+            weight = float(weight)
+        except (TypeError, ValueError):
+            continue
+        sector = SECTOR_NAMES.get(str(name).lower().replace(" ", "_"))
+        if sector and weight > 0:
+            mix[sector] = mix.get(sector, 0.0) + weight
+    total = sum(mix.values())
+    # Some funds report percents instead of fractions
+    if total > 1.5:
+        mix = {k: v / total for k, v in mix.items()}
+    return mix
+
+
+def format_sector_mix(mix: dict[str, float]) -> str:
+    """A sector mix as one cell, largest first: "Technology:0.31|Energy:0.04"
+    (empty for none). The dashboards parse this back."""
+    parts = sorted(mix.items(), key=lambda kv: -kv[1])
+    return "|".join(f"{name}:{weight:.4f}" for name, weight in parts)
+
+
 QUOTE_COLUMNS = ["price", "previous_close", "date"]
 _QUOTE_LOOKBACK = "7d"
 

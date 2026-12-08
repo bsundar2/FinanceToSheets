@@ -5,7 +5,9 @@ from unittest.mock import patch
 
 from src.external_services.market_data import (
     get_dividend_history,
+    format_sector_mix,
     get_quotes,
+    get_sector_mix,
     get_security_info,
     quotes_from_closes,
     get_sp500_weekly_returns,
@@ -192,3 +194,60 @@ class TestQuotesStayOutOfTheLogs:
             get_quotes(["AAA"])
 
         assert logging.getLogger("yfinance").level == before
+
+
+class TestGetSectorMix:
+    def _ticker(self, info, weights=None):
+        ticker = patch("src.external_services.market_data.yf").start()
+        ticker.Ticker.return_value.info = info
+        if weights is not None:
+            ticker.Ticker.return_value.funds_data.sector_weightings = weights
+        return ticker
+
+    def teardown_method(self):
+        patch.stopall()
+
+    def test_a_stock_is_all_in_its_sector(self):
+        self._ticker({"quoteType": "EQUITY", "sector": "Technology"})
+
+        assert get_sector_mix("AAA") == {"Technology": 1.0}
+
+    def test_a_fund_is_spread_by_its_weightings(self):
+        self._ticker(
+            {"quoteType": "ETF"},
+            {"technology": 0.3, "financial_services": 0.2, "realestate": 0.05, "energy": 0},
+        )
+
+        assert get_sector_mix("FUND") == {
+            "Technology": 0.3,
+            "Financial Services": 0.2,
+            "Real Estate": 0.05,
+        }
+
+    def test_percent_weights_are_scaled_to_fractions(self):
+        self._ticker({"quoteType": "MUTUALFUND"}, {"technology": 60, "energy": 40})
+
+        assert get_sector_mix("FUND") == {"Technology": 0.6, "Energy": 0.4}
+
+    def test_no_sectors_for_crypto_unknown_names_or_failures(self):
+        self._ticker({"quoteType": "CRYPTOCURRENCY"})
+        assert get_sector_mix("BTC-USD") == {}
+        self._ticker({"quoteType": "ETF"}, {"mystery": 1.0})
+        assert get_sector_mix("FUND") == {}
+        yf = self._ticker({})
+        yf.Ticker.side_effect = RuntimeError("offline")
+        assert get_sector_mix("AAA") == {}
+
+    def test_empty_without_yfinance(self):
+        with patch("src.external_services.market_data.yf", None):
+            assert get_sector_mix("AAA") == {}
+
+
+class TestFormatSectorMix:
+    def test_largest_first(self):
+        assert format_sector_mix({"Energy": 0.1, "Technology": 0.3}) == (
+            "Technology:0.3000|Energy:0.1000"
+        )
+
+    def test_empty(self):
+        assert format_sector_mix({}) == ""

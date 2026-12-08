@@ -316,6 +316,20 @@ class TestExportPortfoliosToSheets:
         assert mock_fidelity.call_args.kwargs == {"create_if_missing": True}
         mock_ytd.assert_called_once_with("fidelity_dump_preview")
 
+    def test_export_only_writes_just_the_named_institution(self, monkeypatch):
+        monkeypatch.setenv("PORTFOLIO_TAB_SUFFIX", "_preview")
+        monkeypatch.setenv("EXPORT_ONLY", "wells_fargo")
+        mock_write, mock_fidelity, mock_ytd = self._run(_all_accounts())
+
+        assert set(_written(mock_write)) == {
+            "WF_stock_dump_preview",
+            "WF_etf_dump_preview",
+            "WF_cash_dump_preview",
+        }
+        mock_fidelity.assert_not_called()
+        mock_ytd.assert_not_called()
+        self.no_dividends.assert_not_called()
+
     def test_missing_accounts_leave_tabs_untouched(self, monkeypatch):
         monkeypatch.delenv("PORTFOLIO_TAB_SUFFIX", raising=False)
         accounts = [

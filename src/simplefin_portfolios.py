@@ -18,6 +18,7 @@ from functools import cache
 
 import pandas as pd
 
+from src.export_selection import selected
 from src.constants.gsheets import (
     DIVIDENDS_LEDGER_SHEET_NAME,
     FIDELITY_DUMP_SHEET_NAME,
@@ -558,17 +559,20 @@ def export_portfolios_to_sheets(accounts: list[dict]) -> None:
     run, then the export raises so the workflow run shows as failed. If the
     PORTFOLIO_TAB_SUFFIX env var is set (e.g. "_preview"), tabs are written
     with that suffix instead, so a run can be compared against the live
-    tabs before replacing them."""
+    tabs before replacing them. EXPORT_ONLY limits the run to the institutions
+    named (robinhood, wells_fargo, fidelity, dividends)."""
     writer = _Writer(os.getenv(PORTFOLIO_TAB_SUFFIX_ENV_VAR, ""))
 
     failed = []
-    for name, export in [
-        ("Robinhood", _export_robinhood),
-        ("Wells Fargo", _export_wells_fargo),
-        ("Fidelity", _export_fidelity),
+    for step, name, export in [
+        ("robinhood", "Robinhood", _export_robinhood),
+        ("wells_fargo", "Wells Fargo", _export_wells_fargo),
+        ("fidelity", "Fidelity", _export_fidelity),
         # Last: writes YTD cells into the WF/Fidelity tabs written above
-        ("Dividends", _export_dividends),
+        ("dividends", "Dividends", _export_dividends),
     ]:
+        if not selected(step):
+            continue
         try:
             export(accounts, writer)
         except Exception:

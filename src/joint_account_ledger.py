@@ -58,6 +58,7 @@ from datetime import date, datetime, timezone
 
 import pandas as pd
 
+from src.export_selection import selected
 from src.constants.gsheets import (
     JOINT_ACCOUNT_LEDGER_SHEET_NAME,
     PORTFOLIO_TAB_SUFFIX_ENV_VAR,
@@ -389,6 +390,9 @@ def build_balance_columns_df(row_count: int) -> pd.DataFrame:
 
 
 def export_joint_account_ledger_to_sheets() -> None:
+    if not selected("joint_ledger"):
+        logger.info("joint_ledger not in EXPORT_ONLY - skipping joint account ledger export.")
+        return
     access_url = os.getenv(SIMPLEFIN_ACCESS_URL_ENV_VAR)
     if not access_url:
         logger.error(

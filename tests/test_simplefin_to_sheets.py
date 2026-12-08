@@ -7,6 +7,7 @@ from src.external_services.simplefin import _split_auth, get_bank_accounts, get_
 from src.simplefin_to_sheets import (
     get_bank_accounts_as_df,
     add_quotes,
+    add_sector_mix,
     get_holdings_as_df,
     export_bank_accounts_to_sheets,
     _OUTPUT_COLUMNS,
@@ -355,7 +356,8 @@ class TestExportBankAccountsToSheets:
         assert balances_call.kwargs == {}
 
         pd.testing.assert_frame_equal(
-            holdings_call.args[0], add_quotes(get_holdings_as_df([account]))
+            holdings_call.args[0],
+            add_sector_mix(add_quotes(get_holdings_as_df([account]))),
         )
         assert holdings_call.args[1] == "holdings_dump"
         assert holdings_call.kwargs == {"create_if_missing": True}
@@ -460,3 +462,66 @@ class TestAddQuotes:
 
         assert list(result.columns) == _HOLDINGS_OUTPUT_COLUMNS + _QUOTE_OUTPUT_COLUMNS
         assert result.empty
+
+
+class TestAddSectorMix:
+    def _holdings(self):
+        return pd.DataFrame(
+            {
+                "Symbol": ["AAA", "FUND", "COIN", "AAA"],
+                "Price": [10.0, 20.0, "", 10.0],
+            }
+        )
+
+    def test_one_lookup_per_quoted_symbol_written_as_a_cell(self):
+        mixes = {"AAA": {"Technology": 1.0}, "FUND": {"Energy": 0.25, "Healthcare": 0.5}}
+        with patch(
+            "src.simplefin_to_sheets.get_sector_mix", side_effect=lambda s: mixes[s]
+        ) as lookup:
+            result = add_sector_mix(self._holdings())
+
+        assert sorted(c.args[0] for c in lookup.call_args_list) == ["AAA", "FUND"]
+        assert list(result["Sector Mix"]) == [
+            "Technology:1.0000",
+            "Healthcare:0.5000|Energy:0.2500",
+            "",
+            "Technology:1.0000",
+        ]
+
+    def test_a_holding_without_a_kept_quote_is_not_looked_up(self):
+        with patch("src.simplefin_to_sheets.get_sector_mix") as lookup:
+            result = add_sector_mix(self._holdings().assign(Price=""))
+
+        lookup.assert_not_called()
+        assert (result["Sector Mix"] == "").all()
+
+    def test_empty_holdings_gain_the_column(self):
+        result = add_sector_mix(pd.DataFrame(columns=["Symbol", "Price"]))
+
+        assert "Sector Mix" in result.columns and result.empty
+
+
+class TestExportOnly:
+    def _run(self, monkeypatch, only):
+        monkeypatch.setenv(
+            "SIMPLEFIN_ACCESS_URL", "https://user:pass@bridge.simplefin.org/access"
+        )
+        monkeypatch.setenv("EXPORT_ONLY", only)
+        account = _account("Roth IRA", "Fidelity", "1000.00")
+        account["holdings"] = [_holding("VTI")]
+        with patch(
+            "src.simplefin_to_sheets.get_bank_accounts", return_value=[account]
+        ), patch("src.simplefin_to_sheets.write_to_sheets") as mock_write, patch(
+            "src.simplefin_to_sheets.export_portfolios_to_sheets"
+        ), patch(
+            "src.simplefin_to_sheets.get_quotes",
+            return_value=pd.DataFrame(columns=["price", "previous_close", "date"]),
+        ):
+            export_bank_accounts_to_sheets()
+        return [c.args[1] for c in mock_write.call_args_list]
+
+    def test_holdings_only_leaves_the_balances_tab_alone(self, monkeypatch):
+        assert self._run(monkeypatch, "holdings") == ["holdings_dump"]
+
+    def test_a_portfolio_only_run_writes_neither_dump_tab(self, monkeypatch):
+        assert self._run(monkeypatch, "robinhood") == []

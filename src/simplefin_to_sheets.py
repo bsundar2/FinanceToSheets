@@ -17,7 +17,12 @@ from src.constants.gsheets import (
     SIMPLEFIN_ACCESS_URL_ENV_VAR,
 )
 from src.external_services.google_sheets import write_to_sheets
-from src.external_services.market_data import get_quotes
+from src.export_selection import selected
+from src.external_services.market_data import (
+    format_sector_mix,
+    get_quotes,
+    get_sector_mix,
+)
 from src.simplefin_portfolios import export_portfolios_to_sheets
 from src.external_services.simplefin import (
     get_bank_accounts,
@@ -53,6 +58,11 @@ _HOLDINGS_OUTPUT_COLUMNS = [
 # dashboards' Investments page turns them into 1-day changes), and the day
 # of that price.
 _QUOTE_OUTPUT_COLUMNS = ["Price", "Previous Close", "Quote Date"]
+# After the quote columns: the sectors the security is in, as
+# "Technology:0.31|Healthcare:0.12" (a stock is all one sector, a fund is
+# spread by its sector weightings; blank where Yahoo has none), for the
+# dashboards' diversification score.
+_SECTOR_OUTPUT_COLUMN = "Sector Mix"
 # A price is only kept if shares x price lands this close to the holding's
 # market value; a symbol Yahoo knows as something else (a crypto ticker that
 # is also a fund's, a 401(k) fund code) would otherwise show a wrong price.
@@ -173,6 +183,28 @@ def add_quotes(holdings: pd.DataFrame) -> pd.DataFrame:
     return result
 
 
+def add_sector_mix(holdings: pd.DataFrame) -> pd.DataFrame:
+    """The holdings with a Sector Mix column from yfinance, one lookup per
+    symbol. Only a holding whose quote was kept (add_quotes checks that
+    Yahoo's symbol is the same security) is looked up, so a symbol Yahoo
+    means differently can't be given the wrong sectors. Blank where there is
+    none. Logs counts only."""
+    result = holdings.copy()
+    result[_SECTOR_OUTPUT_COLUMN] = ""
+    if result.empty:
+        return result
+    quoted = result["Price"].astype(str).str.strip() != ""
+    mixes = {s: get_sector_mix(s) for s in sorted(set(result.loc[quoted, "Symbol"]) - {""})}
+    result[_SECTOR_OUTPUT_COLUMN] = [
+        format_sector_mix(mixes.get(symbol, {})) if ok else ""
+        for symbol, ok in zip(result["Symbol"], quoted)
+    ]
+    logger.info(
+        f"Sectors for {sum(bool(m) for m in mixes.values())} of {len(mixes)} symbols"
+    )
+    return result
+
+
 _TRANSACTION_HISTORY_DAYS = 90
 
 
@@ -193,15 +225,19 @@ def export_bank_accounts_to_sheets() -> None:
     )
 
     # Balances go first so a holdings problem can't block the existing tab.
-    logger.info(f"Writing to Google Sheets tab: '{BANK_ACCOUNTS_DUMP_SHEET_NAME}'")
-    write_to_sheets(get_bank_accounts_as_df(accounts), BANK_ACCOUNTS_DUMP_SHEET_NAME)
+    if selected("bank_accounts"):
+        logger.info(f"Writing to Google Sheets tab: '{BANK_ACCOUNTS_DUMP_SHEET_NAME}'")
+        write_to_sheets(
+            get_bank_accounts_as_df(accounts), BANK_ACCOUNTS_DUMP_SHEET_NAME
+        )
 
-    logger.info(f"Writing to Google Sheets tab: '{HOLDINGS_DUMP_SHEET_NAME}'")
-    write_to_sheets(
-        add_quotes(get_holdings_as_df(accounts)),
-        HOLDINGS_DUMP_SHEET_NAME,
-        create_if_missing=True,
-    )
+    if selected("holdings"):
+        logger.info(f"Writing to Google Sheets tab: '{HOLDINGS_DUMP_SHEET_NAME}'")
+        write_to_sheets(
+            add_sector_mix(add_quotes(get_holdings_as_df(accounts))),
+            HOLDINGS_DUMP_SHEET_NAME,
+            create_if_missing=True,
+        )
 
     export_portfolios_to_sheets(accounts)
 
