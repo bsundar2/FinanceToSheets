@@ -37,5 +37,8 @@
       "PL*HOAINTERES",
       "PL*FEEPAY"
     ]
+  },
+  "sector_proxies": {
+    "ACMEIDX": "SPY"
   }
 }
