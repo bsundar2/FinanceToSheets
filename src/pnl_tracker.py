@@ -35,8 +35,14 @@ def __():
         latest_account_history_from_drive = None
 
     return (
-        PNL, calculate_ytd_pnl, get_sp500_weekly_returns,
-        latest_account_history_from_drive, mo, nav_html, parse_history, pd,
+        PNL,
+        calculate_ytd_pnl,
+        get_sp500_weekly_returns,
+        latest_account_history_from_drive,
+        mo,
+        nav_html,
+        parse_history,
+        pd,
     )
 
 
@@ -384,11 +390,17 @@ def __(drive_error, drive_file, mo, upload):
         _source = f"Couldn't load from Google Drive ({_html.escape(drive_error)}) · upload a CSV instead"
     else:
         _source = ""
-    mo.vstack([
-        mo.Html('<div class="t-upload-row">'),
-        upload,
-        mo.Html(f'<div class="t-upload-source">{_source}</div></div>' if _source else "</div>"),
-    ])
+    mo.vstack(
+        [
+            mo.Html('<div class="t-upload-row">'),
+            upload,
+            mo.Html(
+                f'<div class="t-upload-source">{_source}</div></div>'
+                if _source
+                else "</div>"
+            ),
+        ]
+    )
     return
 
 
@@ -396,8 +408,15 @@ def __(drive_error, drive_file, mo, upload):
 def __(drive_file, mo, pd, upload, parse_history):
     # ── Parse CSV ──────────────────────────────────────────────────────────
     EXCLUDE = {
-        "FZROX", "SPAXX", "VTI", "VTV", "VBR",
-        "VOE", "SLV", "FZILX", "FSKAX",
+        "FZROX",
+        "SPAXX",
+        "VTI",
+        "VTV",
+        "VBR",
+        "VOE",
+        "SLV",
+        "FZILX",
+        "FSKAX",
     }
 
     # An upload takes priority over the file from Drive
@@ -456,17 +475,17 @@ def __(mo, trades_df, parsed_ok):
         mo.stop(True, content)
 
     # -- Compute KPIs --
-    total_pnl  = trades_df["pnl"].sum()
-    wins       = int((trades_df["pnl"] > 0).sum())
-    losses     = int((trades_df["pnl"] < 0).sum())
-    lots       = len(trades_df)
-    wr         = wins / lots * 100 if lots else 0
-    best       = trades_df.loc[trades_df["pnl"].idxmax()]
-    worst      = trades_df.loc[trades_df["pnl"].idxmin()]
+    total_pnl = trades_df["pnl"].sum()
+    wins = int((trades_df["pnl"] > 0).sum())
+    losses = int((trades_df["pnl"] < 0).sum())
+    lots = len(trades_df)
+    wr = wins / lots * 100 if lots else 0
+    best = trades_df.loc[trades_df["pnl"].idxmax()]
+    worst = trades_df.loc[trades_df["pnl"].idxmin()]
 
-    pnl_cls    = "pos" if total_pnl >= 0 else "neg"
-    pnl_sign   = "+" if total_pnl >= 0 else ""
-    wr_cls     = "pos" if wr >= 50 else "amb"
+    pnl_cls = "pos" if total_pnl >= 0 else "neg"
+    pnl_sign = "+" if total_pnl >= 0 else ""
+    wr_cls = "pos" if wr >= 50 else "amb"
 
     # -- Ticker summary (avg_pct weighted by cost basis = buy_price × qty) --
     cb_series = trades_df["buy_price"] * trades_df["qty"]
@@ -476,23 +495,27 @@ def __(mo, trades_df, parsed_ok):
         trades_df.assign(cost_basis=cb_series, weighted_pct=wp_series)
         .groupby("ticker")
         .agg(
-            total_pnl = ("pnl",          "sum"),
-            num_lots  = ("pnl",          "count"),
-            wins      = ("pnl",          lambda x: (x > 0).sum()),
-            losses    = ("pnl",          lambda x: (x < 0).sum()),
-            sum_w_pct = ("weighted_pct", "sum"),
-            sum_cb    = ("cost_basis",   "sum"),
-            best_lot  = ("pnl",          "max"),
+            total_pnl=("pnl", "sum"),
+            num_lots=("pnl", "count"),
+            wins=("pnl", lambda x: (x > 0).sum()),
+            losses=("pnl", lambda x: (x < 0).sum()),
+            sum_w_pct=("weighted_pct", "sum"),
+            sum_cb=("cost_basis", "sum"),
+            best_lot=("pnl", "max"),
         )
         .reset_index()
     )
-    summary["avg_pct"] = summary.apply(lambda r: r.sum_w_pct / r.sum_cb if r.sum_cb > 0 else 0.0, axis=1)
-    summary = summary.drop(columns=["sum_w_pct", "sum_cb"]).sort_values("total_pnl", ascending=False)
+    summary["avg_pct"] = summary.apply(
+        lambda r: r.sum_w_pct / r.sum_cb if r.sum_cb > 0 else 0.0, axis=1
+    )
+    summary = summary.drop(columns=["sum_w_pct", "sum_cb"]).sort_values(
+        "total_pnl", ascending=False
+    )
 
     def summary_row(r):
-        pc  = "pos" if r.total_pnl >= 0 else "neg"
-        sg  = "+" if r.total_pnl > 0 else ("" if r.total_pnl == 0 else "")
-        ac  = "pos" if r.avg_pct >= 0 else "neg"
+        pc = "pos" if r.total_pnl >= 0 else "neg"
+        sg = "+" if r.total_pnl > 0 else ("" if r.total_pnl == 0 else "")
+        ac = "pos" if r.avg_pct >= 0 else "neg"
         bar = int(r.wins / r.num_lots * 100) if r.num_lots else 0
         # best_lot sign and color
         if r.best_lot > 0:
@@ -523,15 +546,20 @@ def __(mo, trades_df, parsed_ok):
     summary_rows = "".join(summary_row(r) for _, r in summary.iterrows())
 
     # -- Top 5 / Bottom 5 lots by % gain --
-    sorted_lots  = trades_df.sort_values("pct_gain", ascending=False).reset_index(drop=True)
-    top5         = sorted_lots.head(5)
-    bottom5      = sorted_lots.tail(5).sort_values("pct_gain")
+    sorted_lots = trades_df.sort_values("pct_gain", ascending=False).reset_index(
+        drop=True
+    )
+    top5 = sorted_lots.head(5)
+    bottom5 = sorted_lots.tail(5).sort_values("pct_gain")
 
     def extremes_row(r, cls):
         pnl_abs = abs(r.pnl)
-        if r.pnl > 0:   sg = "+"
-        elif r.pnl < 0: sg = "-"
-        else:            sg = ""
+        if r.pnl > 0:
+            sg = "+"
+        elif r.pnl < 0:
+            sg = "-"
+        else:
+            sg = ""
         xc = "neg" if r.pct_gain < 0 else "pos"
         xsg = "-" if r.pct_gain < 0 else ("+" if r.pct_gain > 0 else "")
         return f"""
@@ -542,18 +570,20 @@ def __(mo, trades_df, parsed_ok):
           <td class="{xc}">{xsg}{abs(r.pct_gain):.2f}%</td>
         </tr>"""
 
-    top5_rows    = "".join(extremes_row(r, "pos") for _, r in top5.iterrows())
+    top5_rows = "".join(extremes_row(r, "pos") for _, r in top5.iterrows())
     bottom5_rows = "".join(extremes_row(r, "neg") for _, r in bottom5.iterrows())
 
     # -- Top 5 Longest / Shortest trades by hold duration --
     trades_df["hold_days"] = (trades_df["sell_date"] - trades_df["buy_date"]).dt.days
-    sorted_by_duration = trades_df.sort_values("hold_days", ascending=False).reset_index(drop=True)
-    longest5  = sorted_by_duration.head(5)
+    sorted_by_duration = trades_df.sort_values(
+        "hold_days", ascending=False
+    ).reset_index(drop=True)
+    longest5 = sorted_by_duration.head(5)
     shortest5 = sorted_by_duration.tail(5).sort_values("hold_days")
 
     def duration_row(r):
         days = int(r.hold_days)
-        xc  = "pos" if r.pct_gain >= 0 else "neg"
+        xc = "pos" if r.pct_gain >= 0 else "neg"
         xsg = "+" if r.pct_gain > 0 else ("-" if r.pct_gain < 0 else "")
         return f"""
         <tr>
@@ -564,7 +594,7 @@ def __(mo, trades_df, parsed_ok):
           <td class="{xc}">{xsg}{abs(r.pct_gain):.2f}%</td>
         </tr>"""
 
-    longest5_rows  = "".join(duration_row(r) for _, r in longest5.iterrows())
+    longest5_rows = "".join(duration_row(r) for _, r in longest5.iterrows())
     shortest5_rows = "".join(duration_row(r) for _, r in shortest5.iterrows())
 
     # -- Monthly realized P&L --
@@ -572,9 +602,9 @@ def __(mo, trades_df, parsed_ok):
         trades_df.assign(month=trades_df["sell_date"].dt.to_period("M"))
         .groupby("month")
         .agg(
-            pnl   =("pnl", "sum"),
-            lots  =("pnl", "count"),
-            wins  =("pnl", lambda x: (x > 0).sum()),
+            pnl=("pnl", "sum"),
+            lots=("pnl", "count"),
+            wins=("pnl", lambda x: (x > 0).sum()),
             losses=("pnl", lambda x: (x < 0).sum()),
         )
         .reset_index()
@@ -584,9 +614,9 @@ def __(mo, trades_df, parsed_ok):
     monthly["cum_pnl"] = monthly["pnl"].cumsum().round(2)
 
     def monthly_row(r):
-        pc  = "pos" if r.pnl >= 0 else "neg"
-        sg  = "+" if r.pnl > 0 else ("-" if r.pnl < 0 else "")
-        cc  = "pos" if r.cum_pnl >= 0 else "neg"
+        pc = "pos" if r.pnl >= 0 else "neg"
+        sg = "+" if r.pnl > 0 else ("-" if r.pnl < 0 else "")
+        cc = "pos" if r.cum_pnl >= 0 else "neg"
         csg = "+" if r.cum_pnl > 0 else ("-" if r.cum_pnl < 0 else "")
         return f"""
         <tr>
@@ -741,11 +771,29 @@ def __(mo, trades_df, parsed_ok):
 
     dashboard
     return (
-        dashboard, summary, summary_rows, total_pnl, wins, losses,
-        lots, wr, best, worst, pnl_cls, pnl_sign, wr_cls,
-        top5, bottom5, top5_rows, bottom5_rows,
-        longest5, shortest5, longest5_rows, shortest5_rows,
-        monthly, monthly_rows,
+        dashboard,
+        summary,
+        summary_rows,
+        total_pnl,
+        wins,
+        losses,
+        lots,
+        wr,
+        best,
+        worst,
+        pnl_cls,
+        pnl_sign,
+        wr_cls,
+        top5,
+        bottom5,
+        top5_rows,
+        bottom5_rows,
+        longest5,
+        shortest5,
+        longest5_rows,
+        shortest5_rows,
+        monthly,
+        monthly_rows,
     )
 
 
@@ -757,21 +805,25 @@ def __(mo, trades_df, parsed_ok):
     else:
         ticker_list = sorted(trades_df["ticker"].unique().tolist())
     ticker_select = mo.ui.dropdown(
-        options = ["— select ticker —"] + ticker_list,
-        value   = "— select ticker —",
-        label   = "Drill into ticker",
+        options=["— select ticker —"] + ticker_list,
+        value="— select ticker —",
+        label="Drill into ticker",
     )
-    mo.vstack([
-        mo.Html('<div class="t-upload-row" style="display:flex;align-items:center;gap:2rem;">'),
-        ticker_select,
-        mo.Html("""
+    mo.vstack(
+        [
+            mo.Html(
+                '<div class="t-upload-row" style="display:flex;align-items:center;gap:2rem;">'
+            ),
+            ticker_select,
+            mo.Html("""
           <span style="font-family:'IBM Plex Mono',monospace;font-size:0.78rem;
                        color:#E8890C;letter-spacing:0.12em;">
             &#9654;&nbsp; SELECT A TICKER TO SEE INDIVIDUAL LOTS
           </span>
         """),
-        mo.Html("</div>"),
-    ])
+            mo.Html("</div>"),
+        ]
+    )
     return ticker_list, ticker_select
 
 
@@ -781,7 +833,7 @@ def __(mo, trades_df, ticker_select):
     if not ticker_select.value or ticker_select.value.startswith("—"):
         mo.stop(True)
 
-    sel    = ticker_select.value
+    sel = ticker_select.value
     detail = trades_df[trades_df["ticker"] == sel].copy()
     tk_pnl = detail["pnl"].sum()
     tk_sgn = "+" if tk_pnl >= 0 else ""
@@ -865,7 +917,11 @@ def __(weekly_pnl, get_sp500_weekly_returns):
     spy = get_sp500_weekly_returns()
     spy_available = not spy.empty
 
-    weekly = weekly_pnl.merge(spy, on="week", how="left") if spy_available else weekly_pnl.assign(pct_return=float("nan"))
+    weekly = (
+        weekly_pnl.merge(spy, on="week", how="left")
+        if spy_available
+        else weekly_pnl.assign(pct_return=float("nan"))
+    )
     return spy, spy_available, weekly
 
 
@@ -934,10 +990,14 @@ def __(mo, pd, weekly, spy_available):
                 f'text-anchor="middle" font-family="IBM Plex Mono, monospace">{we.strftime("%b")}</text>'
             )
 
-    note = "" if spy_available else """
+    note = (
+        ""
+        if spy_available
+        else """
       <div class="t-kpi-sub" style="padding:0 1.8rem 1rem;color:#ff4d6a;">
         S&amp;P 500 comparison unavailable — could not fetch the weekly benchmark (check network access).
       </div>"""
+    )
 
     chart_svg = f"""
     <svg viewBox="0 0 {W} {H}" width="100%" style="height:auto; display:block;">

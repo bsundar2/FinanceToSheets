@@ -65,19 +65,27 @@ class TestCalculateYtdPnl:
 
     def test_fifo_uses_oldest_lot_first(self):
         rows = [
-            _row("YOU BOUGHT", "GOOG", 5, -500.0, "2026-01-01"),   # cost basis $100/share
-            _row("YOU BOUGHT", "GOOG", 5, -1000.0, "2026-02-01"),  # cost basis $200/share
-            _row("YOU SOLD", "GOOG", 5, 1250.0, "2026-06-01"),     # sells first lot (cost=$500)
+            _row(
+                "YOU BOUGHT", "GOOG", 5, -500.0, "2026-01-01"
+            ),  # cost basis $100/share
+            _row(
+                "YOU BOUGHT", "GOOG", 5, -1000.0, "2026-02-01"
+            ),  # cost basis $200/share
+            _row(
+                "YOU SOLD", "GOOG", 5, 1250.0, "2026-06-01"
+            ),  # sells first lot (cost=$500)
         ]
         realized, missing = calculate_ytd_pnl(pd.DataFrame(rows))
         assert len(realized) == 1
-        assert realized[0]["gain_loss"] == pytest.approx(750.0)   # 1250 - 500
+        assert realized[0]["gain_loss"] == pytest.approx(750.0)  # 1250 - 500
 
     def test_sell_spanning_two_lots(self):
         rows = [
             _row("YOU BOUGHT", "AMZN", 3, -300.0, "2026-01-01"),  # cost $100/share
             _row("YOU BOUGHT", "AMZN", 3, -600.0, "2026-02-01"),  # cost $200/share
-            _row("YOU SOLD", "AMZN", 4, 800.0, "2026-06-01"),     # uses all of lot1 + 1 of lot2
+            _row(
+                "YOU SOLD", "AMZN", 4, 800.0, "2026-06-01"
+            ),  # uses all of lot1 + 1 of lot2
         ]
         realized, missing = calculate_ytd_pnl(pd.DataFrame(rows))
         # One match record per lot consumed: 3 shares @ $100 cost, then 1 share @ $200 cost
@@ -117,7 +125,16 @@ class TestCalculateYtdPnl:
 
     def test_empty_dataframe_returns_empty_lists(self):
         df = pd.DataFrame(
-            columns=["Run Date", "Action", "Symbol", "Quantity", "Price ($)", "Amount ($)", "Fees ($)", "Commission ($)"]
+            columns=[
+                "Run Date",
+                "Action",
+                "Symbol",
+                "Quantity",
+                "Price ($)",
+                "Amount ($)",
+                "Fees ($)",
+                "Commission ($)",
+            ]
         )
         realized, missing = calculate_ytd_pnl(df)
         assert realized == []
@@ -172,7 +189,7 @@ class TestParseHistory:
     SAMPLE = (
         "Brokerage Statement\n"
         "Exported Jul-05-2026\n"
-        'Run Date,Action,Symbol,Price ($),Quantity,Amount ($),Fees ($),Commission ($)\n'
+        "Run Date,Action,Symbol,Price ($),Quantity,Amount ($),Fees ($),Commission ($)\n"
         '01/01/2026,YOU BOUGHT AAPL,AAPL,"$100.00",10,"($1,000.00)",0,0\n'
         '06/01/2026,YOU SOLD AAPL,AAPL,"$150.00",-10,"$1,500.00",0,0\n'
         "\n"
@@ -184,7 +201,14 @@ class TestParseHistory:
         csv_file.write_text(self.SAMPLE)
         df = parse_history(csv_file)
         assert list(df.columns) == [
-            "Run Date", "Action", "Symbol", "Price ($)", "Quantity", "Amount ($)", "Fees ($)", "Commission ($)"
+            "Run Date",
+            "Action",
+            "Symbol",
+            "Price ($)",
+            "Quantity",
+            "Amount ($)",
+            "Fees ($)",
+            "Commission ($)",
         ]
         assert len(df) == 2
 
@@ -205,7 +229,7 @@ class TestParseHistory:
     def test_same_day_buy_sorts_before_sell(self):
         sample = (
             "Preamble\n"
-            'Run Date,Action,Symbol,Price ($),Quantity,Amount ($),Fees ($),Commission ($)\n'
+            "Run Date,Action,Symbol,Price ($),Quantity,Amount ($),Fees ($),Commission ($)\n"
             '01/01/2026,YOU SOLD AAPL,AAPL,"$150.00",-10,"$1,500.00",0,0\n'
             '01/01/2026,YOU BOUGHT AAPL,AAPL,"$100.00",10,"($1,000.00)",0,0\n'
         )

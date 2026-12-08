@@ -3,7 +3,11 @@ import pytest
 from datetime import date
 from unittest.mock import patch
 
-from src.external_services.simplefin import _split_auth, get_bank_accounts, get_transactions
+from src.external_services.simplefin import (
+    _split_auth,
+    get_bank_accounts,
+    get_transactions,
+)
 from src.simplefin_to_sheets import (
     get_bank_accounts_as_df,
     add_quotes,
@@ -90,7 +94,12 @@ class TestGetTransactions:
                     "id": "ACT-1",
                     "name": "Joint Savings",
                     "transactions": [
-                        {"id": "TRN-1", "posted": 123, "amount": "10.00", "description": "Deposit"}
+                        {
+                            "id": "TRN-1",
+                            "posted": 123,
+                            "amount": "10.00",
+                            "description": "Deposit",
+                        }
                     ],
                 }
             ]
@@ -122,8 +131,19 @@ class TestGetTransactions:
                     "id": "ACT-1",
                     "name": "Joint Savings",
                     "transactions": [
-                        {"id": "TRN-1", "posted": 123, "amount": "10.00", "description": "Deposit", "pending": True},
-                        {"id": "TRN-2", "posted": 124, "amount": "5.00", "description": "Posted"},
+                        {
+                            "id": "TRN-1",
+                            "posted": 123,
+                            "amount": "10.00",
+                            "description": "Deposit",
+                            "pending": True,
+                        },
+                        {
+                            "id": "TRN-2",
+                            "posted": 124,
+                            "amount": "5.00",
+                            "description": "Posted",
+                        },
                     ],
                 }
             ]
@@ -153,7 +173,11 @@ class TestGetTransactions:
             mock_get.assert_called_once_with(
                 "https://bridge.simplefin.org/access/accounts",
                 auth=("user", "pass"),
-                params=[("start-date", 100), ("account", "ACT-1"), ("account", "ACT-2")],
+                params=[
+                    ("start-date", 100),
+                    ("account", "ACT-1"),
+                    ("account", "ACT-2"),
+                ],
             )
 
 
@@ -407,7 +431,10 @@ class TestAddQuotes:
     @staticmethod
     def _quotes(rows):
         return pd.DataFrame.from_dict(
-            {s: {"price": p, "previous_close": c, "date": date(2026, 1, 2)} for s, p, c in rows},
+            {
+                s: {"price": p, "previous_close": c, "date": date(2026, 1, 2)}
+                for s, p, c in rows
+            },
             orient="index",
             columns=["price", "previous_close", "date"],
         )
@@ -475,7 +502,10 @@ class TestAddSectorMix:
         )
 
     def test_one_lookup_per_quoted_symbol_written_as_a_cell(self):
-        mixes = {"AAA": {"Technology": 1.0}, "FUND": {"Energy": 0.25, "Healthcare": 0.5}}
+        mixes = {
+            "AAA": {"Technology": 1.0},
+            "FUND": {"Energy": 0.25, "Healthcare": 0.5},
+        }
         with patch(
             "src.simplefin_to_sheets.get_sector_mix", side_effect=lambda s: mixes[s]
         ) as lookup:

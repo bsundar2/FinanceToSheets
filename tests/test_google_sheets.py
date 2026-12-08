@@ -101,7 +101,9 @@ class TestReadValuesFromSheets:
 class TestReadFromSheets:
     def _read(self, values, **kwargs):
         with patch("src.external_services.google_sheets.pygsheets.authorize") as auth:
-            worksheet = auth.return_value.open.return_value.worksheet_by_title.return_value
+            worksheet = (
+                auth.return_value.open.return_value.worksheet_by_title.return_value
+            )
             worksheet.get_as_df.return_value = pd.DataFrame(values)
             return read_from_sheets("ledger", "Sheets", **kwargs), worksheet
 
@@ -147,7 +149,9 @@ class TestReadFromSheets:
 class TestWriteCellsToSheets:
     def test_writes_each_cell_from_one_open(self):
         with patch("src.external_services.google_sheets.pygsheets.authorize") as auth:
-            write_cells_to_sheets({"A2": "Total", "A3": "=SUM(G7:G)"}, "ledger", "Sheets")
+            write_cells_to_sheets(
+                {"A2": "Total", "A3": "=SUM(G7:G)"}, "ledger", "Sheets"
+            )
 
         auth.return_value.open.assert_called_once_with("Sheets")
         worksheet = auth.return_value.open.return_value.worksheet_by_title.return_value

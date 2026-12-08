@@ -232,7 +232,8 @@ def classify_transaction(description: str) -> str:
         return "Joint Internal"
     if any(
         m in upper_description
-        for m in _PERSONAL_ACCOUNT_DESCRIPTION_MATCHERS + _MY_PAYROLL_DESCRIPTION_MATCHERS
+        for m in _PERSONAL_ACCOUNT_DESCRIPTION_MATCHERS
+        + _MY_PAYROLL_DESCRIPTION_MATCHERS
     ):
         return "Mine"
     if any(m in upper_description for m in _SPOUSE_DESCRIPTION_MATCHERS):
@@ -247,7 +248,9 @@ def _transaction_fetch_start_timestamp() -> int:
     a same-day transaction that's already baked into the seeded balance."""
     day_after_start = date.fromordinal(LEDGER_START_DATE.toordinal() + 1)
     return int(
-        datetime.combine(day_after_start, datetime.min.time(), tzinfo=timezone.utc).timestamp()
+        datetime.combine(
+            day_after_start, datetime.min.time(), tzinfo=timezone.utc
+        ).timestamp()
     )
 
 
@@ -270,7 +273,9 @@ def get_new_transactions_as_df(access_url: str) -> pd.DataFrame:
             "Account": txn.get("account_name", ""),
             "Description": txn.get("description", ""),
             "Amount": float(txn["amount"]),
-            "Suggested Classification": classify_transaction(txn.get("description", "")),
+            "Suggested Classification": classify_transaction(
+                txn.get("description", "")
+            ),
         }
         for txn in transactions
     ]
@@ -280,7 +285,9 @@ def get_new_transactions_as_df(access_url: str) -> pd.DataFrame:
     )
 
 
-def build_ledger_df(fetched_df: pd.DataFrame, existing_df: pd.DataFrame) -> pd.DataFrame:
+def build_ledger_df(
+    fetched_df: pd.DataFrame, existing_df: pd.DataFrame
+) -> pd.DataFrame:
     """Merges freshly fetched transactions with whatever's already in the
     sheet. Override Classification is the only column preserved verbatim
     from existing rows - everything else (including Suggested
@@ -319,7 +326,11 @@ def build_ledger_df(fetched_df: pd.DataFrame, existing_df: pd.DataFrame) -> pd.D
     ]
 
     new_rows_df = fetched_df[~fetched_df["Transaction ID"].isin(known_ids)]
-    frames = [df for df in (pd.DataFrame(base_rows, columns=_OUTPUT_COLUMNS[:6]), new_rows_df) if not df.empty]
+    frames = [
+        df
+        for df in (pd.DataFrame(base_rows, columns=_OUTPUT_COLUMNS[:6]), new_rows_df)
+        if not df.empty
+    ]
     merged = pd.concat(frames) if frames else pd.DataFrame(columns=_OUTPUT_COLUMNS[:6])
     merged["Date"] = pd.to_datetime(merged["Date"])
     merged = merged.sort_values(by="Date").reset_index(drop=True)
@@ -328,21 +339,25 @@ def build_ledger_df(fetched_df: pd.DataFrame, existing_df: pd.DataFrame) -> pd.D
     if merged.empty:
         return pd.DataFrame(columns=_OUTPUT_COLUMNS)
 
-    merged["Override Classification"] = merged["Transaction ID"].map(overrides).fillna("")
+    merged["Override Classification"] = (
+        merged["Transaction ID"].map(overrides).fillna("")
+    )
 
     for i in range(len(merged)):
         row_idx = i + FIRST_ROW
-        merged.at[i, "Effective Classification"] = f'=IF(G{row_idx}<>"",G{row_idx},F{row_idx})'
+        merged.at[i, "Effective Classification"] = (
+            f'=IF(G{row_idx}<>"",G{row_idx},F{row_idx})'
+        )
         # A numeric Effective Classification (e.g. 60) is a partial-share
         # override - "you own this % of the amount" - for a one-off
         # transaction like a jointly-owed expense split, rather than the
         # all-or-nothing "Mine"/excluded default.
         merged.at[i, "My Contribution"] = (
-            f'=IF(ISNUMBER(H{row_idx}),E{row_idx}*H{row_idx}/100,'
+            f"=IF(ISNUMBER(H{row_idx}),E{row_idx}*H{row_idx}/100,"
             f'IF(OR(H{row_idx}="Mine",H{row_idx}="Mortgage"),E{row_idx},'
             f'IF(H{row_idx}="Shared",E{row_idx}*0.5,'
             f'IF(H{row_idx}="Mortgage Payment",'
-            f'E{row_idx}*{MORTGAGE_PAYMENT_MY_SHARE_PERCENT}/100,0))))'
+            f"E{row_idx}*{MORTGAGE_PAYMENT_MY_SHARE_PERCENT}/100,0))))"
         )
         merged.at[i, "Interest (Total)"] = f'=IF(H{row_idx}="Interest",E{row_idx},0)'
         merged.at[i, "My Interest Share"] = f"=J{row_idx}*0.5"
@@ -391,7 +406,9 @@ def build_balance_columns_df(row_count: int) -> pd.DataFrame:
 
 def export_joint_account_ledger_to_sheets() -> None:
     if not selected("joint_ledger"):
-        logger.info("joint_ledger not in EXPORT_ONLY - skipping joint account ledger export.")
+        logger.info(
+            "joint_ledger not in EXPORT_ONLY - skipping joint account ledger export."
+        )
         return
     access_url = os.getenv(SIMPLEFIN_ACCESS_URL_ENV_VAR)
     if not access_url:
@@ -426,9 +443,7 @@ def export_joint_account_ledger_to_sheets() -> None:
 
     logger.info(f"Writing {len(ledger_df)} rows to '{tab}'")
     if suffix:
-        write_to_sheets(
-            ledger_df, tab, start=(HEADER_ROW, 1), create_if_missing=True
-        )
+        write_to_sheets(ledger_df, tab, start=(HEADER_ROW, 1), create_if_missing=True)
     else:
         write_to_sheets(ledger_df, tab, start=(HEADER_ROW, 1))
 
