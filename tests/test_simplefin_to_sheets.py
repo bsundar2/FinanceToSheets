@@ -499,3 +499,29 @@ class TestAddSectorMix:
         result = add_sector_mix(pd.DataFrame(columns=["Symbol", "Price"]))
 
         assert "Sector Mix" in result.columns and result.empty
+
+
+class TestExportOnly:
+    def _run(self, monkeypatch, only):
+        monkeypatch.setenv(
+            "SIMPLEFIN_ACCESS_URL", "https://user:pass@bridge.simplefin.org/access"
+        )
+        monkeypatch.setenv("EXPORT_ONLY", only)
+        account = _account("Roth IRA", "Fidelity", "1000.00")
+        account["holdings"] = [_holding("VTI")]
+        with patch(
+            "src.simplefin_to_sheets.get_bank_accounts", return_value=[account]
+        ), patch("src.simplefin_to_sheets.write_to_sheets") as mock_write, patch(
+            "src.simplefin_to_sheets.export_portfolios_to_sheets"
+        ), patch(
+            "src.simplefin_to_sheets.get_quotes",
+            return_value=pd.DataFrame(columns=["price", "previous_close", "date"]),
+        ):
+            export_bank_accounts_to_sheets()
+        return [c.args[1] for c in mock_write.call_args_list]
+
+    def test_holdings_only_leaves_the_balances_tab_alone(self, monkeypatch):
+        assert self._run(monkeypatch, "holdings") == ["holdings_dump"]
+
+    def test_a_portfolio_only_run_writes_neither_dump_tab(self, monkeypatch):
+        assert self._run(monkeypatch, "robinhood") == []

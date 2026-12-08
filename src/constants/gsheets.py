@@ -26,6 +26,10 @@ SIMPLEFIN_ACCESS_URL_ENV_VAR = "SIMPLEFIN_ACCESS_URL"
 # the live tabs before replacing them. Unset writes the live tabs.
 PORTFOLIO_TAB_SUFFIX_ENV_VAR = "PORTFOLIO_TAB_SUFFIX"
 
+# Optional comma-separated list of the export steps to run (see
+# src/export_selection.py), e.g. "holdings,wells_fargo"; unset runs them all.
+EXPORT_ONLY_ENV_VAR = "EXPORT_ONLY"
+
 RH_STOCK_DUMP_SHEET_NAME = "RH_stock_dump"
 RH_ETF_DUMP_SHEET_NAME = "RH_etf_dump"
 RH_CRYPTO_DUMP_SHEET_NAME = "RH_crypto_dump"

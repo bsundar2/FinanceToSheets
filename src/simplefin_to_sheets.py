@@ -17,6 +17,7 @@ from src.constants.gsheets import (
     SIMPLEFIN_ACCESS_URL_ENV_VAR,
 )
 from src.external_services.google_sheets import write_to_sheets
+from src.export_selection import selected
 from src.external_services.market_data import (
     format_sector_mix,
     get_quotes,
@@ -224,15 +225,19 @@ def export_bank_accounts_to_sheets() -> None:
     )
 
     # Balances go first so a holdings problem can't block the existing tab.
-    logger.info(f"Writing to Google Sheets tab: '{BANK_ACCOUNTS_DUMP_SHEET_NAME}'")
-    write_to_sheets(get_bank_accounts_as_df(accounts), BANK_ACCOUNTS_DUMP_SHEET_NAME)
+    if selected("bank_accounts"):
+        logger.info(f"Writing to Google Sheets tab: '{BANK_ACCOUNTS_DUMP_SHEET_NAME}'")
+        write_to_sheets(
+            get_bank_accounts_as_df(accounts), BANK_ACCOUNTS_DUMP_SHEET_NAME
+        )
 
-    logger.info(f"Writing to Google Sheets tab: '{HOLDINGS_DUMP_SHEET_NAME}'")
-    write_to_sheets(
-        add_sector_mix(add_quotes(get_holdings_as_df(accounts))),
-        HOLDINGS_DUMP_SHEET_NAME,
-        create_if_missing=True,
-    )
+    if selected("holdings"):
+        logger.info(f"Writing to Google Sheets tab: '{HOLDINGS_DUMP_SHEET_NAME}'")
+        write_to_sheets(
+            add_sector_mix(add_quotes(get_holdings_as_df(accounts))),
+            HOLDINGS_DUMP_SHEET_NAME,
+            create_if_missing=True,
+        )
 
     export_portfolios_to_sheets(accounts)
 

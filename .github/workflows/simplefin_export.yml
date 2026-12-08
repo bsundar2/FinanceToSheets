@@ -7,6 +7,10 @@ on:
         description: "Write the brokerage and joint ledger tabs as <tab>_preview instead of replacing the live tabs"
         type: boolean
         default: false
+      only:
+        description: "Only run these steps, comma-separated (blank = all): bank_accounts, holdings, robinhood, wells_fargo, fidelity, dividends, joint_ledger"
+        type: string
+        default: ""
   schedule:
     # Every 5 hours (00, 05, 10, 15, 20 UTC). 24 isn't divisible by 5, so the
     # gap from 20:00 to the next 00:00 UTC is 4 hours. GitHub Actions cron
@@ -54,6 +58,8 @@ jobs:
           FIDELITY_DRIVE_FOLDER_ID: ${{ secrets.FIDELITY_DRIVE_FOLDER_ID }}
           # Empty on scheduled runs, so those always write the live tabs.
           PORTFOLIO_TAB_SUFFIX: ${{ inputs.preview && '_preview' || '' }}
+          # Empty on scheduled runs, so those always run every step.
+          EXPORT_ONLY: ${{ inputs.only }}
         run: python -m src.simplefin_to_sheets
 
       - name: Run joint account ledger export
@@ -62,4 +68,5 @@ jobs:
           HOUSEHOLD_CONFIG: ${{ secrets.HOUSEHOLD_CONFIG }}
           # A preview run writes joint_account_ledger_preview instead
           PORTFOLIO_TAB_SUFFIX: ${{ inputs.preview && '_preview' || '' }}
+          EXPORT_ONLY: ${{ inputs.only }}
         run: python -m src.joint_account_ledger
