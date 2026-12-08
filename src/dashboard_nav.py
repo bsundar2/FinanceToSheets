@@ -1,7 +1,7 @@
 """The menu bar at the top of the P&L tracker (Swing Trading), linking the
-other dashboards: the Yearly Overview and Net Worth pages FinanceDashboards
-hosts, and the spending dashboard SplitwiseToSheets hosts. Each is a separate
-app, linked only when its URL env var is set.
+other dashboards: the Yearly Overview, Net Worth and Spending pages
+FinanceDashboards hosts. That is a separate app with its own login, so they are
+linked only when their URL env vars are set.
 
 Kept free of third-party imports, since pnl_tracker.py also runs in the
 browser under Pyodide (marimo's html-wasm export)."""
