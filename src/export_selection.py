@@ -17,6 +17,7 @@ STEPS = {
     "wells_fargo": "WF_stock_dump, WF_etf_dump, WF_cash_dump",
     "fidelity": "fidelity_dump",
     "dividends": "dividends_ledger and the YTD dividend cells in the WF and Fidelity tabs",
+    "interest": "interest_ledger",
     "joint_ledger": "joint_account_ledger",
 }
 
