@@ -44,6 +44,7 @@ from src.dividend_ledger import (
     with_symbols,
     ytd_dividends,
 )
+from src.txn_debug import export_txn_debug
 from src.interest_ledger import (
     HEADER_ROW as INTEREST_HEADER_ROW,
     LEDGER_COLUMNS as INTEREST_LEDGER_COLUMNS,
@@ -598,6 +599,8 @@ def export_portfolios_to_sheets(accounts: list[dict]) -> None:
         # Last: writes YTD cells into the WF/Fidelity tabs written above
         ("dividends", "Dividends", _export_dividends),
         ("interest", "Interest", _export_interest),
+        # Temporary diagnostic; a no-op unless DEBUG_TXN_MATCH is set
+        ("txn_debug", "Transaction debug", export_txn_debug),
     ]:
         if not selected(step):
             continue
