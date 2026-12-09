@@ -17,7 +17,8 @@ What counts as interest earned:
 - Fidelity: "INTEREST EARNED ...". Amount signs are unreliable there, so
   the absolute value is used.
 - Any other account: a positive amount whose description has the word
-  "interest" (e.g. "INTEREST PAYMENT", "Interest Paid"). Accounts with a
+  "interest" or the abbreviation "INT PMT" (e.g. "INTEREST PAYMENT",
+  "Interest Paid", Synchrony's "INT PMT"). Accounts with a
   negative balance (credit cards, loans) are skipped, and so are
   descriptions about charges, mortgages or loans, so interest you pay is
   never counted as interest you earn.
@@ -48,7 +49,7 @@ LEDGER_COLUMNS = [
     "Amount",
 ]
 
-_INTEREST = re.compile(r"\binterest\b", re.IGNORECASE)
+_INTEREST = re.compile(r"\b(interest|int pmt)\b", re.IGNORECASE)
 _NOT_EARNED = re.compile(r"\b(charge[sd]?|mortgage|loan|principal)\b", re.IGNORECASE)
 _FIDELITY_INTEREST = "INTEREST EARNED"
 

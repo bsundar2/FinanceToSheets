@@ -34,7 +34,7 @@ def _account(org, name, transactions, balance="1000.00", holdings=None):
 class TestInterestEarned:
     @pytest.mark.parametrize(
         "description",
-        ["INTEREST PAYMENT", "Interest Paid", "Monthly interest credit"],
+        ["INTEREST PAYMENT", "Interest Paid", "Monthly interest credit", "INT PMT"],
     )
     def test_bank_interest(self, description):
         account = _account("Acme Bank", "Savings", [])
