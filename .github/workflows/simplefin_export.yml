@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       only:
-        description: "Only run these steps, comma-separated (blank = all): bank_accounts, holdings, robinhood, wells_fargo, fidelity, dividends, joint_ledger"
+        description: "Only run these steps, comma-separated (blank = all): bank_accounts, holdings, robinhood, wells_fargo, fidelity, dividends, interest, joint_ledger"
         type: string
         default: ""
   schedule:

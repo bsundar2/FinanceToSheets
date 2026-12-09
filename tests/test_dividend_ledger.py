@@ -420,6 +420,8 @@ class TestExportDividends:
             sp, "_export_fidelity", side_effect=lambda *a: calls.append("fid")
         ), patch.object(
             sp, "_export_dividends", side_effect=lambda *a: calls.append("div")
+        ), patch.object(
+            sp, "_export_interest", side_effect=lambda *a: calls.append("int")
         ):
             sp.export_portfolios_to_sheets([])
-        assert calls == ["rh", "wf", "fid", "div"]
+        assert calls == ["rh", "wf", "fid", "div", "int"]

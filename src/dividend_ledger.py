@@ -88,6 +88,18 @@ def wells_fargo_dividend(description: str, amount: float) -> str | None:
     return None if security.upper() in _WELLS_FARGO_NOT_DIVIDENDS else security
 
 
+def wells_fargo_sweep(description: str, amount: float) -> bool:
+    """Whether this WellsTrade transaction is cash sweep interest: money in,
+    shaped like a dividend but for the sweep, which wells_fargo_dividend()
+    leaves out."""
+    match = _WELLS_FARGO_DIVIDEND.match(description.strip())
+    return (
+        amount > 0
+        and bool(match)
+        and match["security"].upper() in _WELLS_FARGO_NOT_DIVIDENDS
+    )
+
+
 _WORD = re.compile(r"[A-Z0-9]+")
 
 
@@ -140,18 +152,24 @@ def _criterion(text: str) -> str:
     return f'"{escaped}"'
 
 
-def summary_cells(ledger: pd.DataFrame) -> dict[str, str]:
+def summary_cells(
+    ledger: pd.DataFrame,
+    columns: list[str] | None = None,
+    title: str = "Dividends",
+) -> dict[str, str]:
     """The summary above the table: a column per account (labels in row 2),
     with its dividends this year (row 3) and all time (row 4), then a
     Total column. Formulas over the table, so they stay current as the
-    year turns over and when rows are added by hand."""
-    col = {name: chr(ord("A") + i) for i, name in enumerate(LEDGER_COLUMNS)}
+    year turns over and when rows are added by hand. `columns` and `title`
+    let another ledger with the same Posted/Institution/Account Name/Amount
+    columns (the interest ledger) reuse it."""
+    col = {name: chr(ord("A") + i) for i, name in enumerate(columns or LEDGER_COLUMNS)}
 
     def rng(name: str) -> str:
         return f"${col[name]}${FIRST_ROW}:${col[name]}"
 
     year_start = '">="&DATE(YEAR(TODAY()),1,1)'
-    cells = {"A2": "Dividends", "A3": "YTD", "A4": "All time"}
+    cells = {"A2": title, "A3": "YTD", "A4": "All time"}
     accounts = (
         ledger[["Institution", "Account Name"]]
         .astype(str)
@@ -227,12 +245,18 @@ def extract_dividends(
     return pd.DataFrame(rows, columns=LEDGER_COLUMNS)
 
 
-def merge_ledger(existing: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
+def merge_ledger(
+    existing: pd.DataFrame,
+    new: pd.DataFrame,
+    columns: list[str] | None = None,
+    name: str = "Dividend",
+) -> pd.DataFrame:
     """Existing ledger rows plus any new transaction ids, oldest first.
     Existing rows win on a repeated id, so a row is never rewritten."""
+    columns = columns or LEDGER_COLUMNS
     if existing.empty:
-        existing = pd.DataFrame(columns=LEDGER_COLUMNS)
-    existing = existing.reindex(columns=LEDGER_COLUMNS).fillna("")
+        existing = pd.DataFrame(columns=columns)
+    existing = existing.reindex(columns=columns).fillna("")
     existing["Transaction ID"] = existing["Transaction ID"].astype(str)
     existing["Posted"] = existing["Posted"].map(_iso_date)
     existing["Amount"] = existing["Amount"].map(_money)
@@ -240,7 +264,7 @@ def merge_ledger(existing: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
     fresh = new[~new["Transaction ID"].isin(existing["Transaction ID"])]
     parts = [df for df in (existing, fresh) if len(df)]
     merged = pd.concat(parts, ignore_index=True) if parts else existing
-    logger.info(f"Dividend ledger: {len(fresh)} new, {len(merged)} total")
+    logger.info(f"{name} ledger: {len(fresh)} new, {len(merged)} total")
     return merged.sort_values(
         by=["Posted", "Transaction ID"], kind="stable"
     ).reset_index(drop=True)

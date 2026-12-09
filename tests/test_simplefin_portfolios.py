@@ -39,6 +39,13 @@ def no_dividends(request):
 
 
 @pytest.fixture(autouse=True)
+def no_interest():
+    # The interest step has its own tests in test_interest_ledger.py
+    with patch.object(sp, "_export_interest") as mock_interest:
+        yield mock_interest
+
+
+@pytest.fixture(autouse=True)
 def no_live_tabs():
     with patch.object(sp, "read_from_sheets", return_value=pd.DataFrame()):
         yield

@@ -22,6 +22,7 @@ from src.export_selection import selected
 from src.constants.gsheets import (
     DIVIDENDS_LEDGER_SHEET_NAME,
     FIDELITY_DUMP_SHEET_NAME,
+    INTEREST_LEDGER_SHEET_NAME,
     PORTFOLIO_TAB_SUFFIX_ENV_VAR,
     RH_CASH_DUMP_SHEET_NAME,
     RH_CRYPTO_DUMP_SHEET_NAME,
@@ -42,6 +43,13 @@ from src.dividend_ledger import (
     wells_fargo_dividend,
     with_symbols,
     ytd_dividends,
+)
+from src.interest_ledger import (
+    HEADER_ROW as INTEREST_HEADER_ROW,
+    LEDGER_COLUMNS as INTEREST_LEDGER_COLUMNS,
+    extract_interest,
+    interest_summary_cells,
+    merge_interest,
 )
 from src.external_services.google_sheets import (
     read_from_sheets,
@@ -553,6 +561,25 @@ def _export_dividends(accounts: list[dict], writer: _Writer) -> None:
         )
 
 
+def _export_interest(accounts: list[dict], writer: _Writer) -> None:
+    """Merges the interest earned in this response (any linked account)
+    into the interest_ledger tab, with a summary of totals by account above
+    the table. Reads the live ledger even on a preview run; a failed read
+    raises rather than reading as empty, so a transient error can't rewrite
+    the ledger with only ~90 days of rows."""
+    new = extract_interest(accounts)
+    existing = read_from_sheets(
+        INTEREST_LEDGER_SHEET_NAME, header_label=INTEREST_LEDGER_COLUMNS[0]
+    )
+    ledger = merge_interest(existing, new)
+    ledger_tab = writer.tab(INTEREST_LEDGER_SHEET_NAME)
+    logger.info(f"Writing to Google Sheets tab: '{ledger_tab}'")
+    write_to_sheets(
+        ledger, ledger_tab, create_if_missing=True, start=(INTEREST_HEADER_ROW, 1)
+    )
+    write_cells_to_sheets(interest_summary_cells(ledger), ledger_tab)
+
+
 def export_portfolios_to_sheets(accounts: list[dict]) -> None:
     """Writes every brokerage tab from one SimpleFIN response. Each
     institution is independent: one failing is logged and the rest still
@@ -560,7 +587,7 @@ def export_portfolios_to_sheets(accounts: list[dict]) -> None:
     PORTFOLIO_TAB_SUFFIX env var is set (e.g. "_preview"), tabs are written
     with that suffix instead, so a run can be compared against the live
     tabs before replacing them. EXPORT_ONLY limits the run to the institutions
-    named (robinhood, wells_fargo, fidelity, dividends)."""
+    named (robinhood, wells_fargo, fidelity, dividends, interest)."""
     writer = _Writer(os.getenv(PORTFOLIO_TAB_SUFFIX_ENV_VAR, ""))
 
     failed = []
@@ -570,6 +597,7 @@ def export_portfolios_to_sheets(accounts: list[dict]) -> None:
         ("fidelity", "Fidelity", _export_fidelity),
         # Last: writes YTD cells into the WF/Fidelity tabs written above
         ("dividends", "Dividends", _export_dividends),
+        ("interest", "Interest", _export_interest),
     ]:
         if not selected(step):
             continue
