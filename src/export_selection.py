@@ -18,7 +18,6 @@ STEPS = {
     "fidelity": "fidelity_dump",
     "dividends": "dividends_ledger and the YTD dividend cells in the WF and Fidelity tabs",
     "interest": "interest_ledger",
-    "txn_debug": "txn_debug (temporary diagnostic, see DEBUG_TXN_MATCH)",
     "joint_ledger": "joint_account_ledger",
 }
 
