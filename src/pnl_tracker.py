@@ -848,7 +848,8 @@ def __(mo, replay, replay_mode, replay_slider):
     else:
         _wr_txt, _wr_cls, _wr_sub = "–", "amb", "no closed lots yet"
 
-    _first = replay.iloc[0]["period"].start_time.strftime("%b %d")
+    # The first week can start in the previous December; the year starts Jan 1
+    _first = "Jan 01"
 
     mo.vstack(
         [
