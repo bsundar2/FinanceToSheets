@@ -1,7 +1,12 @@
 import pandas as pd
 import pytest
 
-from src.pnl_calculator import clean_currency, calculate_ytd_pnl, parse_history
+from src.pnl_calculator import (
+    clean_currency,
+    calculate_ytd_pnl,
+    parse_history,
+    replay_periods,
+)
 
 
 class TestCleanCurrency:
@@ -235,3 +240,50 @@ class TestParseHistory:
         )
         df = parse_history(sample.encode("utf-8"))
         assert df["Action"].tolist() == ["YOU BOUGHT AAPL", "YOU SOLD AAPL"]
+
+
+class TestReplayPeriods:
+    @staticmethod
+    def _trades():
+        return pd.DataFrame(
+            {
+                "sell_date": pd.to_datetime(
+                    ["2026-01-15", "2026-01-20", "2026-03-10", "2026-03-11"]
+                ),
+                "pnl": [100.0, -40.0, 25.0, -5.0],
+            }
+        )
+
+    def test_monthly_replay_accumulates(self):
+        r = replay_periods(self._trades(), "M", today="2026-04-15")
+        assert list(r["label"]) == ["Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026"]
+        assert list(r["pnl"]) == [60.0, 0.0, 20.0, 0.0]
+        assert list(r["cum_pnl"]) == [60.0, 60.0, 80.0, 80.0]
+        assert list(r["cum_lots"]) == [2, 2, 4, 4]
+        assert list(r["win_rate"]) == [50.0, 50.0, 50.0, 50.0]
+
+    def test_win_rate_changes_with_new_lots(self):
+        t = self._trades()
+        t.loc[3, "pnl"] = 5.0  # March becomes two wins
+        r = replay_periods(t, "M", today="2026-03-31")
+        assert r["win_rate"].iloc[-1] == 75.0
+
+    def test_win_rate_is_nan_before_first_sale(self):
+        r = replay_periods(self._trades(), "M", today="2026-04-15")
+        t = self._trades()
+        t["sell_date"] += pd.DateOffset(months=2)
+        r = replay_periods(t, "M", today="2026-06-30")
+        assert pd.isna(r["win_rate"].iloc[0]) and pd.isna(r["win_rate"].iloc[1])
+        assert r["win_rate"].iloc[2] == 50.0
+
+    def test_weekly_periods_end_on_friday_and_cover_empty_weeks(self):
+        r = replay_periods(self._trades(), "W-FRI", today="2026-03-31")
+        assert (r["end"].dt.dayofweek == 4).all()
+        assert r["cum_pnl"].iloc[-1] == 80.0
+        assert r["lots"].sum() == 4
+        assert (r["lots"] == 0).any()
+
+    def test_past_year_runs_to_december(self):
+        r = replay_periods(self._trades(), "M", today="2027-06-01")
+        assert len(r) == 12
+        assert r["label"].iloc[-1] == "Dec 2026"
