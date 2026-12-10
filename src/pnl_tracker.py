@@ -14,7 +14,6 @@ def __():
         # real absolute imports of the src package.
         from src.pnl_calculator import parse_history, calculate_ytd_pnl, replay_periods
         from src.external_services.market_data import get_sp500_weekly_returns
-        from src.dashboard_nav import PNL, nav_html
     except ModuleNotFoundError:
         # marimo's html-wasm export bundles each notebook-local import as
         # its own top-level wheel rooted at src/'s *contents*, not at a
@@ -23,7 +22,6 @@ def __():
         # prefix instead.
         from pnl_calculator import parse_history, calculate_ytd_pnl, replay_periods
         from external_services.market_data import get_sp500_weekly_returns
-        from dashboard_nav import PNL, nav_html
 
     try:
         # Loads the newest account-history CSV from the Fidelity Drive
@@ -35,22 +33,14 @@ def __():
         latest_account_history_from_drive = None
 
     return (
-        PNL,
         calculate_ytd_pnl,
         get_sp500_weekly_returns,
         latest_account_history_from_drive,
         mo,
-        nav_html,
         parse_history,
         pd,
         replay_periods,
     )
-
-
-@app.cell
-def __(PNL, mo, nav_html):
-    mo.Html(nav_html(PNL))
-    return
 
 
 @app.cell
