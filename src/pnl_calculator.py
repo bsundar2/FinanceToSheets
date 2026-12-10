@@ -145,3 +145,48 @@ def calculate_ytd_pnl(df: pd.DataFrame):
                 )
 
     return realized_pnl, missing_cost_basis
+
+
+def replay_periods(trades: pd.DataFrame, freq: str = "M", today=None) -> pd.DataFrame:
+    """One row per week (freq "W-FRI") or month (freq "M") of the trade year,
+    for replaying realized P&L and win rate as the year unfolds.
+
+    `trades` has one row per matched lot with `sell_date` and `pnl` (what
+    calculate_ytd_pnl returns, as a DataFrame). Periods run from January 1 of
+    the earliest sell year to `today` (default: now) or December 31, whichever
+    is first, so a period with no sales still has a row. The cumulative
+    columns are the state of the year *through* that period: cum_pnl is the
+    realized P&L, win_rate the % of closed lots with a gain (NaN until a lot
+    has closed).
+    """
+    today = pd.Timestamp.today() if today is None else pd.Timestamp(today)
+    year = int(trades["sell_date"].dt.year.min())
+    index = pd.period_range(
+        start=pd.Timestamp(year=year, month=1, day=1),
+        end=min(pd.Timestamp(year=year, month=12, day=31), today),
+        freq=freq,
+    )
+    grouped = trades.assign(period=trades["sell_date"].dt.to_period(freq)).groupby(
+        "period"
+    )["pnl"]
+    out = pd.DataFrame(
+        {
+            "pnl": grouped.sum(),
+            "lots": grouped.count(),
+            "wins": grouped.apply(lambda x: int((x > 0).sum())),
+            "losses": grouped.apply(lambda x: int((x < 0).sum())),
+        }
+    ).reindex(index, fill_value=0)
+    out.index.name = "period"
+    out = out.reset_index()
+    out["end"] = out["period"].apply(lambda p: p.end_time.normalize())
+    out["cum_pnl"] = out["pnl"].cumsum()
+    out["cum_lots"] = out["lots"].cumsum()
+    out["cum_wins"] = out["wins"].cumsum()
+    out["cum_losses"] = out["losses"].cumsum()
+    out["win_rate"] = (out["cum_wins"] / out["cum_lots"] * 100).where(
+        out["cum_lots"] > 0
+    )
+    fmt = "%b %Y" if freq == "M" else "Week ending %b %d"
+    out["label"] = out["end"].dt.strftime(fmt)
+    return out

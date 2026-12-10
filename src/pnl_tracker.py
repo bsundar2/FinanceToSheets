@@ -12,7 +12,7 @@ def __():
     try:
         # Normal local/CI usage: repo root is on sys.path, so these are
         # real absolute imports of the src package.
-        from src.pnl_calculator import parse_history, calculate_ytd_pnl
+        from src.pnl_calculator import parse_history, calculate_ytd_pnl, replay_periods
         from src.external_services.market_data import get_sp500_weekly_returns
         from src.dashboard_nav import PNL, nav_html
     except ModuleNotFoundError:
@@ -21,7 +21,7 @@ def __():
         # "src" package itself (see marimo's local_modules.py) - so under
         # Pyodide, these same modules are importable without the "src."
         # prefix instead.
-        from pnl_calculator import parse_history, calculate_ytd_pnl
+        from pnl_calculator import parse_history, calculate_ytd_pnl, replay_periods
         from external_services.market_data import get_sp500_weekly_returns
         from dashboard_nav import PNL, nav_html
 
@@ -43,6 +43,7 @@ def __():
         nav_html,
         parse_history,
         pd,
+        replay_periods,
     )
 
 
@@ -795,6 +796,92 @@ def __(mo, trades_df, parsed_ok):
         monthly,
         monthly_rows,
     )
+
+
+@app.cell
+def __(mo):
+    # ── Replay: weeks or months ────────────────────────────────────────────
+    replay_mode = mo.ui.radio(
+        options={"Months": "M", "Weeks": "W-FRI"}, value="Months", inline=True
+    )
+    return (replay_mode,)
+
+
+@app.cell
+def __(mo, parsed_ok, replay_mode, replay_periods, trades_df):
+    # ── Replay slider: one step per period of the year ─────────────────────
+    if not parsed_ok or trades_df.empty:
+        mo.stop(True)
+
+    replay = replay_periods(trades_df, replay_mode.value)
+    replay_slider = mo.ui.slider(
+        start=0,
+        stop=len(replay) - 1,
+        step=1,
+        value=len(replay) - 1,
+        show_value=False,
+        full_width=True,
+    )
+    return replay, replay_slider
+
+
+@app.cell
+def __(mo, replay, replay_mode, replay_slider):
+    # ── Replay tiles: realized P&L and win rate through the chosen period ──
+    _r = replay.iloc[replay_slider.value]
+    _prev = replay.iloc[replay_slider.value - 1] if replay_slider.value else None
+
+    _pnl_cls = "pos" if _r.cum_pnl >= 0 else "neg"
+    _pnl_sign = "+" if _r.cum_pnl > 0 else ("-" if _r.cum_pnl < 0 else "")
+    _chg_sign = "+" if _r.pnl > 0 else ("-" if _r.pnl < 0 else "")
+    _unit = "week" if replay_mode.value == "W-FRI" else "month"
+
+    if _r.cum_lots:
+        _wr_txt = f"{_r.win_rate:.1f}%"
+        _wr_cls = "pos" if _r.win_rate >= 50 else "amb"
+        if _prev is not None and _prev.cum_lots:
+            _d = _r.win_rate - _prev.win_rate
+            _wr_move = f" &nbsp;·&nbsp; {_d:+.1f} pts vs. last {_unit}"
+        else:
+            _wr_move = ""
+        _wr_sub = f"{int(_r.cum_wins)}W &nbsp;·&nbsp; {int(_r.cum_losses)}L{_wr_move}"
+    else:
+        _wr_txt, _wr_cls, _wr_sub = "–", "amb", "no closed lots yet"
+
+    # The first week can start in the previous December; the year starts Jan 1
+    _first = "Jan 01"
+
+    mo.vstack(
+        [
+            mo.Html(
+                '<div class="terminal" style="min-height:auto">'
+                '<div class="t-section">⏪ Replay the year</div>'
+                '<div class="t-upload-row" style="display:flex;align-items:center;gap:1.5rem;">'
+            ),
+            replay_mode,
+            mo.Html(
+                f"<span style=\"font-family:'IBM Plex Mono',monospace;font-size:0.95rem;"
+                f'color:#e8edf5;letter-spacing:0.06em;">{_r.label}</span></div></div>'
+            ),
+            replay_slider,
+            mo.Html(f"""
+        <div class="terminal" style="min-height:auto">
+          <div class="t-kpis" style="grid-template-columns:repeat(2,1fr);">
+            <div class="t-kpi {_pnl_cls}">
+              <div class="t-kpi-label">Realized P&amp;L</div>
+              <div class="t-kpi-value {_pnl_cls}">{_pnl_sign}${abs(_r.cum_pnl):,.2f}</div>
+              <div class="t-kpi-sub">{_chg_sign}${abs(_r.pnl):,.2f} this {_unit} &nbsp;·&nbsp; {int(_r.cum_lots)} lots since {_first}</div>
+            </div>
+            <div class="t-kpi {_wr_cls}">
+              <div class="t-kpi-label">Win Rate</div>
+              <div class="t-kpi-value {_wr_cls}">{_wr_txt}</div>
+              <div class="t-kpi-sub">{_wr_sub}</div>
+            </div>
+          </div>
+        </div>"""),
+        ]
+    )
+    return
 
 
 @app.cell
