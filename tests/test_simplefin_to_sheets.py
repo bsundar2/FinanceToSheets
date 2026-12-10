@@ -11,6 +11,7 @@ from src.external_services.simplefin import (
 from src.simplefin_to_sheets import (
     get_bank_accounts_as_df,
     add_quotes,
+    with_google_finance_prices,
     add_sector_mix,
     sector_proxies,
     get_holdings_as_df,
@@ -382,7 +383,9 @@ class TestExportBankAccountsToSheets:
 
         pd.testing.assert_frame_equal(
             holdings_call.args[0],
-            add_sector_mix(add_quotes(get_holdings_as_df([account]))),
+            with_google_finance_prices(
+                add_sector_mix(add_quotes(get_holdings_as_df([account])))
+            ),
         )
         assert holdings_call.args[1] == "holdings_dump"
         assert holdings_call.kwargs == {"create_if_missing": True}
@@ -599,3 +602,41 @@ class TestSectorProxies:
         monkeypatch.setattr(household_config, "load", lambda: {})
 
         assert sector_proxies() == {}
+
+
+class TestWithGoogleFinancePrices:
+    def _quoted(self):
+        frame = pd.DataFrame(
+            {
+                "Institution": ["X", "X", "X"],
+                "Account Name": ["a", "a", "a"],
+                "Symbol": ["AAA", "ZZZ", "BBB"],
+                "Price": [101.5, "", 7.0],
+                "Previous Close": [100.0, "", None],
+                "Quote Date": ["2026-01-02", "", "2026-01-02"],
+            }
+        )
+        return frame
+
+    def test_writes_formulas_on_the_rows_own_symbol_cell(self):
+        result = with_google_finance_prices(self._quoted())
+        assert result.loc[0, "Price"] == '=IFERROR(GOOGLEFINANCE(C2,"price"),101.5)'
+        assert (
+            result.loc[0, "Previous Close"]
+            == '=IFERROR(GOOGLEFINANCE(C2,"closeyest"),100.0)'
+        )
+        assert result.loc[2, "Price"] == '=IFERROR(GOOGLEFINANCE(C4,"price"),7.0)'
+
+    def test_leaves_unquoted_rows_blank_and_keeps_the_date(self):
+        result = with_google_finance_prices(self._quoted())
+        assert result.loc[1, "Price"] == ""
+        assert result.loc[1, "Previous Close"] == ""
+        assert result.loc[0, "Quote Date"] == "2026-01-02"
+
+    def test_a_missing_previous_close_falls_back_to_empty_text(self):
+        result = with_google_finance_prices(self._quoted())
+        assert result.loc[2, "Previous Close"].endswith(',"")')
+
+    def test_empty_frame_is_unchanged(self):
+        empty = pd.DataFrame(columns=_HOLDINGS_OUTPUT_COLUMNS + _QUOTE_OUTPUT_COLUMNS)
+        assert with_google_finance_prices(empty).empty
