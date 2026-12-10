@@ -184,6 +184,52 @@ def add_quotes(holdings: pd.DataFrame) -> pd.DataFrame:
     return result
 
 
+def _sheet_number(value) -> str:
+    """A number as a formula literal, or "" (the empty text) when it's blank."""
+    if value is None or value == "" or pd.isna(value):
+        return '""'
+    return repr(float(value))
+
+
+def with_google_finance_prices(holdings: pd.DataFrame) -> pd.DataFrame:
+    """The holdings with Price and Previous Close written as GOOGLEFINANCE
+    formulas on the row's own Symbol cell, so Google keeps them fresh between
+    runs (the dashboards read the tab live). Each formula falls back to the
+    yfinance figure this run found, so a symbol Google doesn't know, or a
+    formula still loading, shows the run's value instead of an error. Only
+    rows with a kept quote get formulas; the rest stay blank. The table is
+    written from cell A1, so row i of the frame is sheet row i + 2."""
+    result = holdings.copy()
+    if result.empty or "Symbol" not in result.columns:
+        return result
+    column = _column_letter(list(result.columns).index("Symbol"))
+    quoted = result["Price"].astype(str).str.strip() != ""
+    result["Price"] = result["Price"].astype(object)
+    result["Previous Close"] = result["Previous Close"].astype(object)
+    for position, (index, row) in enumerate(result.iterrows()):
+        if not quoted[index]:
+            continue
+        cell = f"{column}{position + 2}"
+        price, previous = _sheet_number(row["Price"]), _sheet_number(
+            row["Previous Close"]
+        )
+        result.at[index, "Price"] = f'=IFERROR(GOOGLEFINANCE({cell},"price"),{price})'
+        result.at[index, "Previous Close"] = (
+            f'=IFERROR(GOOGLEFINANCE({cell},"closeyest"),{previous})'
+        )
+    return result
+
+
+def _column_letter(position: int) -> str:
+    """0 -> A, 25 -> Z, 26 -> AA."""
+    letters = ""
+    position += 1
+    while position:
+        position, remainder = divmod(position - 1, 26)
+        letters = chr(65 + remainder) + letters
+    return letters
+
+
 def sector_proxies() -> dict[str, str]:
     """The household config's `sector_proxies`: holding symbol -> a public
     ticker whose sectors stand in for it (e.g. a 401(k) index fund that
@@ -253,7 +299,9 @@ def export_bank_accounts_to_sheets() -> None:
     if selected("holdings"):
         logger.info(f"Writing to Google Sheets tab: '{HOLDINGS_DUMP_SHEET_NAME}'")
         write_to_sheets(
-            add_sector_mix(add_quotes(get_holdings_as_df(accounts))),
+            with_google_finance_prices(
+                add_sector_mix(add_quotes(get_holdings_as_df(accounts)))
+            ),
             HOLDINGS_DUMP_SHEET_NAME,
             create_if_missing=True,
         )
