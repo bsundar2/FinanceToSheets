@@ -390,9 +390,11 @@ class TestExportJointAccountLedgerToSheets:
             "Spouse Running Balance",
             "Spouse Share Covered",
             "Owed by Spouse (Splitwise)",
+            "Spouse Balance - Household savings",
+            "Spouse Balance - Mortgage account",
         ]
         assert balances_call.kwargs == {"start": (5, 12), "clear": False}
-        assert mock_write_cell.call_count == 16
+        assert mock_write_cell.call_count == 26
         written = {c.args[1]: c.args[0] for c in mock_write_cell.call_args_list}
         assert written["A2"] == "Joint Balance Total"
         assert written["A3"] == "=SUM(E6:E)"
@@ -406,19 +408,49 @@ class TestSummaryCells:
         assert cells["C3"] == "=SUM(L6:L)+SUM(P6:P)"
         assert cells["D2"] == "Owed by Spouse (record in Splitwise)"
         assert cells["D3"] == "=SUM(P6:P)"
-        assert len(cells) == 16
+        # the eight base figures, a spouse balance per configured account, and
+        # the mortgage account's monthly bills, months covered and status
+        assert len(cells) == 2 * (8 + 2 + 3)
+
+    def test_mortgage_account_balance_and_risk_status(self):
+        cells = summary_cells()
+        assert cells["I2"] == "Spouse Balance - Household savings"
+        assert cells["I3"] == "=INDEX(Q6:Q,COUNTA(A6:A))"
+        assert cells["J2"] == "Spouse Balance - Mortgage account"
+        assert cells["J3"] == "=INDEX(R6:R,COUNTA(A6:A))"
+        assert cells["K2"].startswith("Spouse Share of Mortgage-Account Bills")
+        assert 'C6:C,"*"&"2222"&"*"' in cells["K3"]
+        assert '"<>Joint Internal"' in cells["K3"]
+        assert cells["L3"] == '=IF(K3=0,"no bills yet",J3/K3)'
+        assert cells["M2"] == "Mortgage Account Status"
+        assert cells["M3"] == (
+            '=IF(K3=0,"no bills yet",IF(L3<2,"AT RISK","OK"))'
+        )
 
 
 class TestBuildBalanceColumnsDf:
     def test_formulas_reference_their_own_row(self):
         balances_df = build_balance_columns_df(2)
-        assert balances_df.iloc[1].tolist() == [
+        assert balances_df.iloc[1].tolist()[:5] == [
             '=IF(H7="Unclassified",0,E7-I7-K7)',
             "=SUM(I$6:I7)+SUM(K$6:K7)-SUM(P$6:P7)",
             "=MAX(0,N6+L7)",
             "=IF(L7<0,-L7-P7,0)",
             "=MAX(0,-(N6+L7))",
         ]
+
+    def test_each_account_gets_its_own_spouse_balance(self):
+        balances_df = build_balance_columns_df(2)
+        assert list(balances_df.columns[-2:]) == [
+            "Spouse Balance - Household savings",
+            "Spouse Balance - Mortgage account",
+        ]
+        assert balances_df.iloc[0]["Spouse Balance - Mortgage account"] == (
+            '=IF(ISNUMBER(SEARCH("2222",C6)),MAX(0,0+L6),0)'
+        )
+        assert balances_df.iloc[1]["Spouse Balance - Household savings"] == (
+            '=IF(ISNUMBER(SEARCH("1111",C7)),MAX(0,Q6+L7),Q6)'
+        )
 
     def test_first_row_starts_from_zero(self):
         first = build_balance_columns_df(1).iloc[0]
@@ -467,6 +499,47 @@ class TestBuildBalanceColumnsDf:
         )
         # The summary row: joint balance, mine, theirs, owed by them
         assert [calc[f"{c}3"].value for c in "ABCD"] == [430, 550, 50, 170]
+
+    @pytest.mark.skipif(not _has_calc(), reason="needs LibreOffice Calc")
+    def test_spouse_balance_per_account_and_mortgage_status(self, tmp_path):
+        from datetime import date, timedelta
+
+        recent = date.today() - timedelta(days=10)
+        # (account, amount, effective classification, my contribution, spouse
+        # share): their pay into the household account, a 50/50 HOA bill from
+        # the mortgage account, then more of their pay into the mortgage account
+        rows = [
+            ("Online Bank Joint (1111)", 500, "Spouse", 0, 500),
+            ("Big Bank Joint Savings (2222)", -300, "Shared", -150, -150),
+            ("Big Bank Joint Savings (2222)", 200, "Spouse", 0, 200),
+        ]
+        first, last = FIRST_ROW, FIRST_ROW + len(rows) - 1
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        for offset, (account, amount, effective, mine, _) in enumerate(rows):
+            r = first + offset
+            ws.cell(row=r, column=1, value=f"TRN-{offset}")
+            ws.cell(row=r, column=2, value=recent)
+            ws.cell(row=r, column=3, value=account)
+            ws.cell(row=r, column=5, value=amount)
+            ws.cell(row=r, column=8, value=effective)
+            ws.cell(row=r, column=9, value=mine)
+            ws.cell(row=r, column=11, value=0)
+        balances = build_balance_columns_df(len(rows))
+        for offset, values in enumerate(balances.itertuples(index=False)):
+            for col, formula in enumerate(values, start=12):
+                ws.cell(row=first + offset, column=col, value=formula)
+        for cell, value in summary_cells().items():
+            ws[cell] = re.sub(rf"({first}:[A-Z])(?!\d)", rf"\g<1>{last}", value)
+        calc = _recalculate(wb, tmp_path).active
+
+        assert [calc[f"Q{r}"].value for r in range(first, last + 1)] == [500, 500, 500]
+        assert [calc[f"R{r}"].value for r in range(first, last + 1)] == [0, 0, 200]
+        assert calc["I3"].value == 500  # household account
+        assert calc["J3"].value == 200  # mortgage account
+        assert calc["K3"].value == pytest.approx(150 / 3)  # their share, per month
+        assert calc["L3"].value == pytest.approx(200 / 50)
+        assert calc["M3"].value == "OK"
 
     def test_empty_ledger_has_no_rows(self):
         assert build_balance_columns_df(0).empty
