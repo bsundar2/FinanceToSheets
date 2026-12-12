@@ -32,6 +32,11 @@
       "AUTO PAY"
     ],
     "mortgage_payment_my_share_percent": 60,
+    "balance_accounts": [
+      {"label": "Household savings", "match": "1111"},
+      {"label": "Mortgage account", "match": "2222", "mortgage": true}
+    ],
+    "mortgage_cushion_months": 2,
     "shared_bill_prefixes": [
       "PHONECO ",
       "PL*HOAINTERES",
