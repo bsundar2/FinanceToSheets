@@ -16,6 +16,7 @@ from src.joint_account_ledger import (
     _OUTPUT_COLUMNS,
     FIRST_ROW,
     summary_cells,
+    ledger_accounts,
 )
 from tests._libreoffice import _has_calc, _recalculate
 
@@ -390,9 +391,10 @@ class TestExportJointAccountLedgerToSheets:
             "Spouse Running Balance",
             "Spouse Share Covered",
             "Owed by Spouse (Splitwise)",
+            "Spouse Balance - Online Bank Joint (1111)",
         ]
         assert balances_call.kwargs == {"start": (5, 12), "clear": False}
-        assert mock_write_cell.call_count == 16
+        assert mock_write_cell.call_count == 16 + 2
         written = {c.args[1]: c.args[0] for c in mock_write_cell.call_args_list}
         assert written["A2"] == "Joint Balance Total"
         assert written["A3"] == "=SUM(E6:E)"
@@ -408,17 +410,72 @@ class TestSummaryCells:
         assert cells["D3"] == "=SUM(P6:P)"
         assert len(cells) == 16
 
+    def test_spouse_balance_per_account_follows_the_base_figures(self):
+        cells = summary_cells(["Big Bank Savings", "Online Bank"])
+        assert len(cells) == 2 * (8 + 2)
+        assert cells["I2"] == "Spouse Balance - Big Bank Savings"
+        assert cells["I3"] == "=INDEX(Q6:Q,COUNTA(A6:A))"
+        assert cells["J2"] == "Spouse Balance - Online Bank"
+        assert cells["J3"] == "=INDEX(R6:R,COUNTA(A6:A))"
+
+
+class TestLedgerAccounts:
+    def test_spellings_of_one_account_are_one_account(self):
+        # a seed row, and SimpleFIN's name in two capitalisations
+        df = pd.DataFrame(
+            {
+                "Date": [
+                    "2026-09-06",
+                    "2026-09-06",
+                    "2026-09-11",
+                    "2026-11-17",
+                    "2026-12-01",
+                ],
+                "Account": [
+                    "Wealthfront Joint (6217)",
+                    "WF Platinum Savings (3305)",
+                    "PLATINUM SAVINGS ...3305 (3305)",
+                    "Platinum Savings ...3305 (3305)",
+                    "Joint 3.55% APY (6217)",
+                ],
+            }
+        )
+        assert ledger_accounts(df) == [
+            "Joint 3.55% APY (6217)",
+            "Platinum Savings ...3305 (3305)",
+        ]
+        cols = build_balance_columns_df(1, ledger_accounts(df))
+        assert cols.iloc[0]["Spouse Balance - Joint 3.55% APY (6217)"] == (
+            '=IF(ISNUMBER(SEARCH("(6217)",C6)),MAX(0,0+L6),0)'
+        )
+
+    def test_no_accounts_when_the_ledger_is_empty(self):
+        assert ledger_accounts(pd.DataFrame(columns=_OUTPUT_COLUMNS)) == []
+
 
 class TestBuildBalanceColumnsDf:
     def test_formulas_reference_their_own_row(self):
         balances_df = build_balance_columns_df(2)
-        assert balances_df.iloc[1].tolist() == [
+        assert balances_df.iloc[1].tolist()[:5] == [
             '=IF(H7="Unclassified",0,E7-I7-K7)',
             "=SUM(I$6:I7)+SUM(K$6:K7)-SUM(P$6:P7)",
             "=MAX(0,N6+L7)",
             "=IF(L7<0,-L7-P7,0)",
             "=MAX(0,-(N6+L7))",
         ]
+
+    def test_each_account_gets_its_own_spouse_balance(self):
+        balances_df = build_balance_columns_df(2, ["Big Bank", "Online Bank"])
+        assert list(balances_df.columns[-2:]) == [
+            "Spouse Balance - Big Bank",
+            "Spouse Balance - Online Bank",
+        ]
+        assert balances_df.iloc[0]["Spouse Balance - Online Bank"] == (
+            '=IF(ISNUMBER(SEARCH("Online Bank",C6)),MAX(0,0+L6),0)'
+        )
+        assert balances_df.iloc[1]["Spouse Balance - Big Bank"] == (
+            '=IF(ISNUMBER(SEARCH("Big Bank",C7)),MAX(0,Q6+L7),Q6)'
+        )
 
     def test_first_row_starts_from_zero(self):
         first = build_balance_columns_df(1).iloc[0]
@@ -467,6 +524,42 @@ class TestBuildBalanceColumnsDf:
         )
         # The summary row: joint balance, mine, theirs, owed by them
         assert [calc[f"{c}3"].value for c in "ABCD"] == [430, 550, 50, 170]
+
+    @pytest.mark.skipif(not _has_calc(), reason="needs LibreOffice Calc")
+    def test_spouse_balance_per_account(self, tmp_path):
+        # (account, amount, effective classification, my contribution, spouse
+        # share): their pay into the household account, a 50/50 HOA bill from
+        # the mortgage account, then more of their pay into the mortgage account
+        rows = [
+            ("Online Bank", 500, "Spouse", 0, 500),
+            ("Big Bank", -300, "Shared", -150, -150),
+            ("Big Bank", 200, "Spouse", 0, 200),
+        ]
+        first, last = FIRST_ROW, FIRST_ROW + len(rows) - 1
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        for offset, (account, amount, effective, mine, _) in enumerate(rows):
+            r = first + offset
+            ws.cell(row=r, column=1, value=f"TRN-{offset}")
+            ws.cell(row=r, column=3, value=account)
+            ws.cell(row=r, column=5, value=amount)
+            ws.cell(row=r, column=8, value=effective)
+            ws.cell(row=r, column=9, value=mine)
+            ws.cell(row=r, column=11, value=0)
+        accounts = ["Big Bank", "Online Bank"]
+        balances = build_balance_columns_df(len(rows), accounts)
+        for offset, values in enumerate(balances.itertuples(index=False)):
+            for col, formula in enumerate(values, start=12):
+                ws.cell(row=first + offset, column=col, value=formula)
+        for cell, value in summary_cells(accounts).items():
+            ws[cell] = re.sub(rf"({first}:[A-Z])(?!\d)", rf"\g<1>{last}", value)
+        calc = _recalculate(wb, tmp_path).active
+
+        # Big Bank is column Q, Online Bank R (sorted)
+        assert [calc[f"Q{r}"].value for r in range(first, last + 1)] == [0, 0, 200]
+        assert [calc[f"R{r}"].value for r in range(first, last + 1)] == [500, 500, 500]
+        assert calc["I3"].value == 200
+        assert calc["J3"].value == 500
 
     def test_empty_ledger_has_no_rows(self):
         assert build_balance_columns_df(0).empty
