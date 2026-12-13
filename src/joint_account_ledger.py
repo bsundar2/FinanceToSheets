@@ -88,18 +88,6 @@ def _matchers(key: str) -> tuple[str, ...]:
 # written in the Account column.
 JOINT_ACCOUNT_IDS: dict[str, str] = dict(_CONFIG.get("accounts", {}))
 
-# Where the spouse's balance sits, one entry per account worth watching on its
-# own: {"label": ..., "match": ..., "mortgage": true}. `match` is a piece of
-# the SimpleFIN account name (as in the Account column, e.g. its last four
-# digits), `mortgage` marks the account that pays the mortgage, HOA and tax.
-# Empty (the default) leaves the ledger as it was.
-_BALANCE_ACCOUNTS: list[dict] = list(_CONFIG.get("balance_accounts", []))
-# The mortgage account's status reads AT RISK when the spouse's balance in it
-# covers fewer than this many months of their share of its bills.
-MORTGAGE_CUSHION_MONTHS = _CONFIG.get("mortgage_cushion_months", 2)
-# The bills' monthly pace is their last this-many days, divided into months.
-_BILLS_WINDOW_DAYS = 90
-
 # Transfers between the tracked joint accounts - not external money, so not
 # a contribution on either leg. Matchers are bare account-number digits
 # rather than a masked form ("XXXXXX1234" or "****1234"), since institutions
@@ -215,65 +203,36 @@ def _quoted(text: str) -> str:
 
 
 def _account_balance_letter(index: int) -> str:
-    """Column of the per-account spouse balance for _BALANCE_ACCOUNTS[index],
+    """Column of the per-account spouse balance for the index-th account,
     after the five balance columns (L-P)."""
     return _letter(_BALANCE_COLUMNS_START[1] + len(_BALANCE_COLUMNS) + index)
 
 
-def _balance_account_summary() -> list[tuple[str, str]]:
-    """Summary (label, formula) pairs for where the spouse's balance sits and
-    whether the mortgage account's part of it is enough. Formulas refer to
-    each other by cell, so the first of them sits in the column after the
-    existing summary."""
-    if not _BALANCE_ACCOUNTS:
+def ledger_accounts(ledger_df: pd.DataFrame) -> list[str]:
+    """The account names in the ledger's Account column, sorted, one per
+    account that has a row."""
+    if ledger_df.empty or "Account" not in ledger_df.columns:
         return []
+    names = ledger_df["Account"].dropna().astype(str).str.strip()
+    return sorted(set(names[names != ""]))
+
+
+def summary_cells(accounts: list[str] | None = None) -> dict[str, str]:
+    """The summary row's cells: each label above its formula. With the
+    ledger's account names, the row continues past the base figures with
+    the spouse's current balance in each account."""
+    items = list(_SUMMARY)
     last = f"COUNTA(A{FIRST_ROW}:A)"
-    items = [
-        (
-            f"Spouse Balance - {account['label']}",
-            f"=INDEX({_account_balance_letter(i)}{FIRST_ROW}:{_account_balance_letter(i)},{last})",
+    for i, name in enumerate(accounts or []):
+        col = _account_balance_letter(i)
+        items.append(
+            (
+                f"Spouse Balance - {name}",
+                f"=INDEX({col}{FIRST_ROW}:{col},{last})",
+            )
         )
-        for i, account in enumerate(_BALANCE_ACCOUNTS)
-    ]
-    mortgage = next(
-        (i for i, a in enumerate(_BALANCE_ACCOUNTS) if a.get("mortgage")), None
-    )
-    if mortgage is None:
-        return items
-
-    first_col = len(_SUMMARY) + 1
-    balance = f"{_letter(first_col + mortgage)}{_SUMMARY_LABEL_ROW + 1}"
-    bills = f"{_letter(first_col + len(items))}{_SUMMARY_LABEL_ROW + 1}"
-    months = f"{_letter(first_col + len(items) + 1)}{_SUMMARY_LABEL_ROW + 1}"
-    match = _BALANCE_ACCOUNTS[mortgage]["match"]
-    # Their share of what left the mortgage account (a bill is a negative
-    # Spouse Share), moves between the joint accounts left out.
-    spent = (
-        f'-SUMIFS(L{FIRST_ROW}:L,C{FIRST_ROW}:C,"*"&{_quoted(match)}&"*",'
-        f'L{FIRST_ROW}:L,"<0",H{FIRST_ROW}:H,"<>Joint Internal",'
-        f'B{FIRST_ROW}:B,">="&(TODAY()-{_BILLS_WINDOW_DAYS}))'
-    )
-    items += [
-        (
-            "Spouse Share of Mortgage-Account Bills (per month, last 90 days)",
-            f"={spent}/({_BILLS_WINDOW_DAYS}/30)",
-        ),
-        (
-            "Months of Those Bills Their Balance Covers",
-            f'=IF({bills}=0,"no bills yet",{balance}/{bills})',
-        ),
-        (
-            "Mortgage Account Status",
-            f'=IF({bills}=0,"no bills yet",IF({months}<{MORTGAGE_CUSHION_MONTHS},"AT RISK","OK"))',
-        ),
-    ]
-    return items
-
-
-def summary_cells() -> dict[str, str]:
-    """The summary row's cells: each label above its formula."""
     cells = {}
-    for col, (label, formula) in enumerate(_SUMMARY + _balance_account_summary()):
+    for col, (label, formula) in enumerate(items):
         letter = _letter(col + 1)
         cells[f"{letter}{_SUMMARY_LABEL_ROW}"] = label
         cells[f"{letter}{_SUMMARY_LABEL_ROW + 1}"] = formula
@@ -446,7 +405,9 @@ def build_ledger_df(
     return merged[_OUTPUT_COLUMNS]
 
 
-def build_balance_columns_df(row_count: int) -> pd.DataFrame:
+def build_balance_columns_df(
+    row_count: int, accounts: list[str] | None = None
+) -> pd.DataFrame:
     """Formulas for each ledger row's Spouse Share, both spouses' running
     balances, and how a bill's share of theirs was paid (columns L-P).
 
@@ -464,8 +425,8 @@ def build_balance_columns_df(row_count: int) -> pd.DataFrame:
     Your running balance is your contributions and interest less what they
     owe, so the two balances add up to the joint balance.
 
-    With balance_accounts configured, each account also gets a column after P
-    with the spouse's balance in that account alone (same rule, a bill their
+    Given the ledger's account names, each also gets a column after P with
+    the spouse's balance in that account alone (same rule, a bill their
     balance in that account can't cover leaves it at zero). A transfer
     between the joint accounts moves their balance with it, as its Spouse
     Share says; override a transfer that was your own money. When one account
@@ -474,8 +435,8 @@ def build_balance_columns_df(row_count: int) -> pd.DataFrame:
     rows = []
     first = FIRST_ROW
     account_columns = [
-        (f"Spouse Balance - {a['label']}", _account_balance_letter(i), a["match"])
-        for i, a in enumerate(_BALANCE_ACCOUNTS)
+        (f"Spouse Balance - {name}", _account_balance_letter(i), name)
+        for i, name in enumerate(accounts or [])
     ]
     for row_idx in range(first, first + row_count):
         before = "0" if row_idx == first else f"N{row_idx - 1}"
@@ -483,7 +444,7 @@ def build_balance_columns_df(row_count: int) -> pd.DataFrame:
         for header, letter, match in account_columns:
             prev = "0" if row_idx == first else f"{letter}{row_idx - 1}"
             per_account[header] = (
-                f'=IF(ISNUMBER(SEARCH({_quoted(match)},C{row_idx})),'
+                f"=IF(C{row_idx}={_quoted(match)},"
                 f"MAX(0,{prev}+L{row_idx}),{prev})"
             )
         rows.append(
@@ -550,11 +511,12 @@ def export_joint_account_ledger_to_sheets() -> None:
     else:
         write_to_sheets(ledger_df, tab, start=(HEADER_ROW, 1))
 
-    for cell, value in summary_cells().items():
+    accounts = ledger_accounts(ledger_df)
+    for cell, value in summary_cells(accounts).items():
         write_cell_to_sheets(value, cell, tab)
 
     write_to_sheets(
-        build_balance_columns_df(len(ledger_df)),
+        build_balance_columns_df(len(ledger_df), accounts),
         tab,
         start=_BALANCE_COLUMNS_START,
         clear=False,
