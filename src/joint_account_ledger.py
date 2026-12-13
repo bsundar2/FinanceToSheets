@@ -208,13 +208,31 @@ def _account_balance_letter(index: int) -> str:
     return _letter(_BALANCE_COLUMNS_START[1] + len(_BALANCE_COLUMNS) + index)
 
 
+_ACCOUNT_ID_PATTERN = re.compile(r"\([^()]+\)\s*$")
+
+
+def _account_token(name: str) -> str:
+    """What identifies an account across the spellings of its name: the
+    trailing "(1234)" when there is one, else the whole name. SimpleFIN has
+    changed an account's capitalisation between runs, and hand-entered seed
+    rows name it differently, but the number in brackets stays."""
+    match = _ACCOUNT_ID_PATTERN.search(name)
+    return match.group(0).strip() if match else name
+
+
 def ledger_accounts(ledger_df: pd.DataFrame) -> list[str]:
-    """The account names in the ledger's Account column, sorted, one per
-    account that has a row."""
+    """One name per account in the ledger's Account column, sorted: the
+    spellings of an account (see _account_token) are one account, named as
+    on its most recent row."""
     if ledger_df.empty or "Account" not in ledger_df.columns:
         return []
-    names = ledger_df["Account"].dropna().astype(str).str.strip()
-    return sorted(set(names[names != ""]))
+    rows = ledger_df[["Date", "Account"]].dropna()
+    rows = rows.assign(Account=rows["Account"].astype(str).str.strip())
+    rows = rows[rows["Account"] != ""].sort_values("Date", kind="stable")
+    latest: dict[str, str] = {}
+    for name in rows["Account"]:
+        latest[_account_token(name).lower()] = name
+    return sorted(latest.values())
 
 
 def summary_cells(accounts: list[str] | None = None) -> dict[str, str]:
@@ -435,7 +453,7 @@ def build_balance_columns_df(
     rows = []
     first = FIRST_ROW
     account_columns = [
-        (f"Spouse Balance - {name}", _account_balance_letter(i), name)
+        (f"Spouse Balance - {name}", _account_balance_letter(i), _account_token(name))
         for i, name in enumerate(accounts or [])
     ]
     for row_idx in range(first, first + row_count):
@@ -444,7 +462,7 @@ def build_balance_columns_df(
         for header, letter, match in account_columns:
             prev = "0" if row_idx == first else f"{letter}{row_idx - 1}"
             per_account[header] = (
-                f"=IF(C{row_idx}={_quoted(match)},"
+                f"=IF(ISNUMBER(SEARCH({_quoted(match)},C{row_idx})),"
                 f"MAX(0,{prev}+L{row_idx}),{prev})"
             )
         rows.append(

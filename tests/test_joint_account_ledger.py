@@ -16,6 +16,7 @@ from src.joint_account_ledger import (
     _OUTPUT_COLUMNS,
     FIRST_ROW,
     summary_cells,
+    ledger_accounts,
 )
 from tests._libreoffice import _has_calc, _recalculate
 
@@ -418,6 +419,40 @@ class TestSummaryCells:
         assert cells["J3"] == "=INDEX(R6:R,COUNTA(A6:A))"
 
 
+class TestLedgerAccounts:
+    def test_spellings_of_one_account_are_one_account(self):
+        # a seed row, and SimpleFIN's name in two capitalisations
+        df = pd.DataFrame(
+            {
+                "Date": [
+                    "2026-09-06",
+                    "2026-09-06",
+                    "2026-09-11",
+                    "2026-11-17",
+                    "2026-12-01",
+                ],
+                "Account": [
+                    "Wealthfront Joint (6217)",
+                    "WF Platinum Savings (3305)",
+                    "PLATINUM SAVINGS ...3305 (3305)",
+                    "Platinum Savings ...3305 (3305)",
+                    "Joint 3.55% APY (6217)",
+                ],
+            }
+        )
+        assert ledger_accounts(df) == [
+            "Joint 3.55% APY (6217)",
+            "Platinum Savings ...3305 (3305)",
+        ]
+        cols = build_balance_columns_df(1, ledger_accounts(df))
+        assert cols.iloc[0]["Spouse Balance - Joint 3.55% APY (6217)"] == (
+            '=IF(ISNUMBER(SEARCH("(6217)",C6)),MAX(0,0+L6),0)'
+        )
+
+    def test_no_accounts_when_the_ledger_is_empty(self):
+        assert ledger_accounts(pd.DataFrame(columns=_OUTPUT_COLUMNS)) == []
+
+
 class TestBuildBalanceColumnsDf:
     def test_formulas_reference_their_own_row(self):
         balances_df = build_balance_columns_df(2)
@@ -436,10 +471,10 @@ class TestBuildBalanceColumnsDf:
             "Spouse Balance - Online Bank",
         ]
         assert balances_df.iloc[0]["Spouse Balance - Online Bank"] == (
-            '=IF(C6="Online Bank",MAX(0,0+L6),0)'
+            '=IF(ISNUMBER(SEARCH("Online Bank",C6)),MAX(0,0+L6),0)'
         )
         assert balances_df.iloc[1]["Spouse Balance - Big Bank"] == (
-            '=IF(C7="Big Bank",MAX(0,Q6+L7),Q6)'
+            '=IF(ISNUMBER(SEARCH("Big Bank",C7)),MAX(0,Q6+L7),Q6)'
         )
 
     def test_first_row_starts_from_zero(self):
@@ -511,7 +546,7 @@ class TestBuildBalanceColumnsDf:
             ws.cell(row=r, column=8, value=effective)
             ws.cell(row=r, column=9, value=mine)
             ws.cell(row=r, column=11, value=0)
-        accounts = ['Big Bank', 'Online Bank']
+        accounts = ["Big Bank", "Online Bank"]
         balances = build_balance_columns_df(len(rows), accounts)
         for offset, values in enumerate(balances.itertuples(index=False)):
             for col, formula in enumerate(values, start=12):
