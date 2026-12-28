@@ -37,6 +37,7 @@ from typing import Callable
 
 import pandas as pd
 
+from src import transaction_ledger as tl
 from src.external_services.simplefin import to_float
 
 logger = logging.getLogger(__name__)
@@ -52,9 +53,8 @@ LEDGER_COLUMNS = [
     "Symbol",
 ]
 
-# Layout: the summary in rows 2-4, the table's header in HEADER_ROW
-HEADER_ROW = 6
-FIRST_ROW = HEADER_ROW + 1
+HEADER_ROW = tl.HEADER_ROW
+FIRST_ROW = tl.FIRST_ROW
 
 _FIDELITY_DIVIDEND_PREFIX = "DIVIDEND RECEIVED"
 # Fidelity descriptions end like "... (HPE) (Cash)": the symbol is the last
@@ -133,67 +133,11 @@ def with_symbols(ledger: pd.DataFrame, holdings: list[dict]) -> pd.DataFrame:
     return ledger
 
 
-def _criterion(text: str) -> str:
-    """text as a SUMIFS criterion string literal, matching exactly: Sheets
-    treats * ? ~ as wildcards and doubles quotes inside a literal."""
-    escaped = re.sub(r"([*?~])", r"~\1", str(text)).replace('"', '""')
-    return f'"{escaped}"'
-
-
-def summary_cells(ledger: pd.DataFrame) -> dict[str, str]:
-    """The summary above the table: a column per account (labels in row 2),
-    with its dividends this year (row 3) and all time (row 4), then a
-    Total column. Formulas over the table, so they stay current as the
-    year turns over and when rows are added by hand."""
-    col = {name: chr(ord("A") + i) for i, name in enumerate(LEDGER_COLUMNS)}
-
-    def rng(name: str) -> str:
-        return f"${col[name]}${FIRST_ROW}:${col[name]}"
-
-    year_start = '">="&DATE(YEAR(TODAY()),1,1)'
-    cells = {"A2": "Dividends", "A3": "YTD", "A4": "All time"}
-    accounts = (
-        ledger[["Institution", "Account Name"]]
-        .astype(str)
-        .drop_duplicates()
-        .sort_values(["Institution", "Account Name"])
-    )
-    letter = "A"
-    for institution, account in accounts.itertuples(index=False):
-        letter = chr(ord(letter) + 1)
-        cells[f"{letter}2"] = f"{institution} · {account}" if account else institution
-        match = (
-            f'{rng("Amount")},{rng("Institution")},{_criterion(institution)},'
-            f'{rng("Account Name")},{_criterion(account)}'
-        )
-        cells[f"{letter}3"] = f'=SUMIFS({match},{rng("Posted")},{year_start})'
-        cells[f"{letter}4"] = f"=SUMIFS({match})"
-    letter = chr(ord(letter) + 1)
-    cells[f"{letter}2"] = "Total"
-    cells[f"{letter}3"] = f'=SUMIFS({rng("Amount")},{rng("Posted")},{year_start})'
-    cells[f"{letter}4"] = f'=SUM({rng("Amount")})'
-    return cells
-
-
-_SHEETS_EPOCH = pd.Timestamp("1899-12-30")
-_MAX_SHEETS_SERIAL = 100_000  # ~2173; anything larger is a unix timestamp
-
-
-def _iso_date(value) -> str:
-    """ISO date from a SimpleFIN unix timestamp, or from a ledger cell read
-    back from Sheets (a date string, or a day-count serial)."""
-    if isinstance(value, (int, float)) and not pd.isna(value):
-        if value < _MAX_SHEETS_SERIAL:
-            parsed = _SHEETS_EPOCH + pd.Timedelta(days=value)
-        else:
-            parsed = pd.to_datetime(value, unit="s")
-    else:
-        parsed = pd.to_datetime(value, errors="coerce")
-    return "" if pd.isna(parsed) else parsed.date().isoformat()
-
-
-def _money(value) -> float:
-    return to_float(str(value).replace("$", "").replace(",", "")) or 0.0
+# Shared with the other ledgers (see transaction_ledger.py); kept under these
+# names for the callers and tests that already use them.
+_iso_date = tl.iso_date
+_money = tl.money
+_criterion = tl.criterion
 
 
 def extract_dividends(
@@ -228,31 +172,18 @@ def extract_dividends(
 
 
 def merge_ledger(existing: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
-    """Existing ledger rows plus any new transaction ids, oldest first.
-    Existing rows win on a repeated id, so a row is never rewritten."""
-    if existing.empty:
-        existing = pd.DataFrame(columns=LEDGER_COLUMNS)
-    existing = existing.reindex(columns=LEDGER_COLUMNS).fillna("")
-    existing["Transaction ID"] = existing["Transaction ID"].astype(str)
-    existing["Posted"] = existing["Posted"].map(_iso_date)
-    existing["Amount"] = existing["Amount"].map(_money)
+    """Existing ledger rows plus any new transaction ids, oldest first."""
+    return tl.merge(existing, new, LEDGER_COLUMNS)
 
-    fresh = new[~new["Transaction ID"].isin(existing["Transaction ID"])]
-    parts = [df for df in (existing, fresh) if len(df)]
-    merged = pd.concat(parts, ignore_index=True) if parts else existing
-    logger.info(f"Dividend ledger: {len(fresh)} new, {len(merged)} total")
-    return merged.sort_values(
-        by=["Posted", "Transaction ID"], kind="stable"
-    ).reset_index(drop=True)
+
+def summary_cells(ledger: pd.DataFrame) -> dict[str, str]:
+    """The dividends summary above the table: a column per account, YTD and
+    all time, with a Total column."""
+    return tl.summary_cells(ledger, LEDGER_COLUMNS, "Dividends")
 
 
 def ytd_dividends(
     ledger: pd.DataFrame, institution: str, today: date | None = None
 ) -> float:
     """This year's ledger total for one institution."""
-    today = today or date.today()
-    rows = ledger[
-        (ledger["Institution"] == institution)
-        & ledger["Posted"].str.startswith(str(today.year))
-    ]
-    return float(rows["Amount"].sum())
+    return tl.ytd_total(ledger, today, Institution=institution)

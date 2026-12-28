@@ -53,7 +53,6 @@ transaction history.
 
 import logging
 import os
-import re
 from datetime import date, datetime, timezone
 
 import pandas as pd
@@ -69,6 +68,7 @@ from src.external_services.google_sheets import (
     write_to_sheets,
 )
 from src.external_services.simplefin import get_transactions
+from src.transaction_ledger import is_interest_description
 from src import household_config
 
 logger = logging.getLogger(__name__)
@@ -121,8 +121,6 @@ MORTGAGE_PAYMENT_MY_SHARE_PERCENT = _CONFIG.get("mortgage_payment_my_share_perce
 # before interest, so a payee with "interest" in its name isn't mistaken for
 # interest earned.
 _SHARED_BILL_DESCRIPTION_PREFIXES = _matchers("shared_bill_prefixes")
-
-_INTEREST_DESCRIPTION_PATTERN = re.compile(r"interest", re.IGNORECASE)
 
 # Everything before this date is deliberately out of scope: both accounts
 # had been funded solely by you up to this point, so rather than rely on
@@ -224,7 +222,7 @@ def classify_transaction(description: str) -> str:
         return "Mortgage"
     if upper_description.startswith(_SHARED_BILL_DESCRIPTION_PREFIXES):
         return "Shared"
-    if _INTEREST_DESCRIPTION_PATTERN.search(description):
+    if is_interest_description(description):
         return "Interest"
 
     if any(m in upper_description for m in _JOINT_ACCOUNT_DESCRIPTION_MATCHERS):

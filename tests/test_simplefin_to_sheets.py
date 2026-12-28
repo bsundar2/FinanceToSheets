@@ -330,10 +330,13 @@ class TestExportBankAccountsToSheets:
             "src.simplefin_to_sheets.write_to_sheets"
         ) as mock_write, patch(
             "src.simplefin_to_sheets.export_portfolios_to_sheets"
-        ) as mock_portfolios:
+        ) as mock_portfolios, patch(
+            "src.simplefin_to_sheets.export_interest_to_sheets"
+        ) as mock_interest:
             export_bank_accounts_to_sheets()
 
         mock_portfolios.assert_called_once_with([account])
+        mock_interest.assert_called_once_with([account])
 
         mock_get.assert_called_once()
         assert mock_get.call_args.args == (

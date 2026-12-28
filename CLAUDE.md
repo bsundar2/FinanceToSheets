@@ -98,7 +98,7 @@ It and `keepalive.yml` are the only scheduled workflows: `keepalive.yml` re-enab
 **Classification** (`classify_transaction()`): every transaction's SimpleFIN description is matched, in order, against:
 1. `mortgage_matchers` (the mortgage's digits, or wording like "mortgage") → `"Mortgage"`: extra principal payments from a joint account are paid with your money, so the sheet counts them like `"Mine"` (they come out of your share), and also totals them in the summary's `My Extra Mortgage Principal Paid`. If the house is owned, say, 60/40, a Net Worth row of `-0.6 × mortgage balance` credits you only 60% of each extra payment; adding 0.4 × that total there credits the full amount. Checked before interest so "principal and interest" wording isn't split 50/50. The regular monthly autopay (`mortgage_autopay_matchers`, e.g. "AUTO PAY", on a mortgage match) is `"Mortgage Payment"` instead: it's split like the house, so `mortgage_payment_my_share_percent` of it comes out of your share and it stays out of that total.
 2. `shared_bill_prefixes` (the start of the description of a recurring bill split 50/50, e.g. a phone bill or HOA dues and the payment processor's fee) → `"Shared"`: half the amount counts toward your totals. Checked before interest so a payee with "interest" in its name isn't mistaken for interest earned.
-3. `_INTEREST_DESCRIPTION_PATTERN` (the word "interest", case-insensitive) → `"Interest"`, split 50/50.
+3. `is_interest_description()` in `src/transaction_ledger.py` (the word "interest", case-insensitive, shared with the interest ledger) → `"Interest"`, split 50/50.
 4. `joint_account_matchers` (bare account-number digits or institution name identifying the *other* tracked joint account) → `"Joint Internal"` - money moving between the two tracked accounts isn't new money and must not be double-counted as a contribution on the receiving leg.
 5. `personal_account_matchers` (bare account-number digits of accounts solely owned by you) or `my_payroll_matchers` (your employer's name on a payroll deposit split straight into a joint account) → `"Mine"`.
 6. `spouse_matchers` (your spouse's employer on their payroll deposits, or their accounts' digits) → `"Spouse"`: $0 toward your totals, like `"Unclassified"`, but not counted as needing review.
@@ -221,6 +221,7 @@ All data lands in a single spreadsheet named `RH_Sheets` (configured in `src/con
 | `bank_accounts_dump` | SimpleFIN Bridge | Every linked account's balance (checking, savings, credit cards, 401k/IRA) |
 | `holdings_dump` | SimpleFIN Bridge | One row per security in any linked account whose institution reports holdings |
 | `dividends_ledger` | SimpleFIN Bridge | Persistent ledger of Wells Fargo and Fidelity dividends (grows run over run) |
+| `interest_ledger` | SimpleFIN Bridge | Persistent ledger of Synchrony Bank interest, by account (grows run over run; `src/interest_ledger.py`) |
 | `joint_account_ledger` | SimpleFIN Bridge (transactions) | Per-spouse contribution/interest split for the two tracked joint accounts - see "Joint Account Ledger" above |
 
 ## Key conventions

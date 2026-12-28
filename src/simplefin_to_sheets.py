@@ -17,6 +17,7 @@ from src.constants.gsheets import (
     SIMPLEFIN_ACCESS_URL_ENV_VAR,
 )
 from src.external_services.google_sheets import write_to_sheets
+from src.interest_ledger import export_interest_to_sheets
 from src.simplefin_portfolios import export_portfolios_to_sheets
 from src.external_services.simplefin import (
     get_bank_accounts,
@@ -155,6 +156,7 @@ def export_bank_accounts_to_sheets() -> None:
     )
 
     export_portfolios_to_sheets(accounts)
+    export_interest_to_sheets(accounts)
 
     logger.info("Done!")
 
