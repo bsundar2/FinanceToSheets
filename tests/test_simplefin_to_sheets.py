@@ -293,6 +293,27 @@ class TestGetHoldingsAsDf:
             ("Wells Fargo", "MSFT"),
         ]
 
+    def test_total_cost_institution_purchase_price_is_made_per_share(self):
+        account = _account("Individual", "Wealthfront", "1.00")
+        account["holdings"] = [
+            {**_holding("ACME"), "shares": "10", "purchase_price": "1200.00"}
+        ]
+
+        row = get_holdings_as_df([account]).iloc[0]
+
+        assert row["Purchase Price (raw)"] == pytest.approx(120.0)
+        assert row["Cost Basis (raw)"] == pytest.approx(800.0)
+
+    def test_other_institutions_purchase_price_is_left_as_sent(self):
+        account = _account("Roth IRA", "Fidelity", "1.00")
+        account["holdings"] = [
+            {**_holding("VTI"), "shares": "10", "purchase_price": "1200.00"}
+        ]
+
+        row = get_holdings_as_df([account]).iloc[0]
+
+        assert row["Purchase Price (raw)"] == pytest.approx(1200.0)
+
     def test_accounts_without_holdings_contribute_no_rows(self):
         checking = _account("Checking", "Bank", "100.00")
         empty = _account("Brokerage", "Broker", "0.00")
