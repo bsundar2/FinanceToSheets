@@ -36,11 +36,12 @@ logger = logging.getLogger(__name__)
 
 _OUTPUT_COLUMNS = ["Institution", "Account Name", "Balance", "Balance As Of"]
 
-# Cost Basis and Purchase Price are written exactly as SimpleFIN returns them:
-# the protocol says cost_basis is per-share, but some brokerages (reportedly
-# Fidelity, Vanguard, Schwab, E*Trade) send the position's total cost
-# instead. Which convention each linked institution actually uses hasn't
-# been confirmed yet, so no normalization is applied here.
+# Cost Basis is written exactly as SimpleFIN returns it. Purchase Price is
+# per-share, as the protocol says, except for the institutions in
+# _TOTAL_COST_INSTITUTIONS: their purchase_price is the position's total cost,
+# so it's divided by shares here. Dashboards read Purchase Price as per-share
+# and compute a holding's cost as shares x Purchase Price.
+_TOTAL_COST_INSTITUTIONS = {"Wealthfront"}
 _HOLDINGS_OUTPUT_COLUMNS = [
     "Institution",
     "Account Name",
@@ -124,16 +125,20 @@ def get_holdings_as_df(accounts: list[dict]) -> pd.DataFrame:
 
         as_of = _balance_as_of(account.get("balance-date"))
         for holding in holdings:
+            shares = _to_float(holding.get("shares"))
+            purchase_price = _to_float(holding.get("purchase_price"))
+            if institution in _TOTAL_COST_INSTITUTIONS and purchase_price and shares:
+                purchase_price = purchase_price / shares
             rows.append(
                 {
                     "Institution": institution,
                     "Account Name": account.get("name", ""),
                     "Symbol": holding.get("symbol") or "",
                     "Description": holding.get("description") or "",
-                    "Shares": _to_float(holding.get("shares")),
+                    "Shares": shares,
                     "Market Value": _to_float(holding.get("market_value")),
                     "Cost Basis (raw)": _to_float(holding.get("cost_basis")),
-                    "Purchase Price (raw)": _to_float(holding.get("purchase_price")),
+                    "Purchase Price (raw)": purchase_price,
                     "Currency": holding.get("currency") or "",
                     "As Of": as_of,
                 }
